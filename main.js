@@ -44,7 +44,10 @@ let rebuildTray = () => {};
 const ASSETS_DIR = path.join(__dirname.replace('app.asar', 'app.asar.unpacked'), 'assets');
 const ICON_PATH = path.join(ASSETS_DIR, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 const appIcon = () => nativeImage.createFromPath(ICON_PATH);
-const TRAY_ICON_PATH = process.platform === 'win32' ? ICON_PATH : path.join(__dirname, 'assets', 'tray.png');
+// macOS menu bar icons are "template" images: black with transparency, so macOS can tint them
+// for light and dark menu bars.
+const IS_MAC = process.platform === 'darwin';
+const TRAY_ICON_PATH = process.platform === 'win32' ? ICON_PATH : path.join(ASSETS_DIR, IS_MAC ? 'trayTemplate.png' : 'tray.png');
 
 function notify(title, body, onClick) {
   if (!Notification.isSupported()) return;
@@ -489,6 +492,7 @@ function createWindow() {
 
 function createTray() {
   const icon = nativeImage.createFromPath(TRAY_ICON_PATH);
+  if (IS_MAC) icon.setTemplateImage(true);
   if (icon.isEmpty()) console.warn(`Tray icon not found at ${TRAY_ICON_PATH}`);
   tray = new Tray(icon);
   tray.setToolTip('Folder Tidy');
@@ -596,6 +600,8 @@ ipcMain.handle('pick-folder', async (_e, title) => {
 });
 
 app.whenReady().then(() => {
+  // macOS expects an app menu with the standard Edit shortcuts (copy, paste, undo) and Quit.
+  if (IS_MAC) Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   createWindow();
   createTray();
   startWatching();
@@ -613,6 +619,8 @@ app.on('second-instance', () => {
 });
 
 app.on('before-quit', () => {
+  // Cmd+Q on macOS and Quit from the menu both mean really quit, not hide to the tray.
+  app.isQuitting = true;
   watcher.stop();
   updater.stop();
   config.save();

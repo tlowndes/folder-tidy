@@ -7,6 +7,27 @@ let sourcesDraft = null;
 
 const $ = (id) => document.getElementById(id);
 
+// Names for things that differ by system. macOS has a Trash, not a Recycle Bin.
+const IS_MAC = window.folderTidy.platform === 'darwin';
+const BIN = IS_MAC ? 'Trash' : 'Recycle Bin';
+const LOGIN = IS_MAC ? 'Start at login' : 'Start with Windows';
+const STATIC_MAC_TEXT = [
+  ['Recycle Bin', 'Trash'],
+  ['Start with Windows', 'Start at login'],
+  ['Clears the junk Windows', 'Clears the junk macOS'],
+  ['drag a file from Explorer', 'drag a file from Finder'],
+  ['If your PC is off then', 'If your Mac is off then'],
+];
+
+// Swaps the wording in the static HTML on macOS. Dynamic text uses BIN and LOGIN above.
+function localiseStaticText() {
+  if (!IS_MAC) return;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const [from, to] of STATIC_MAC_TEXT) node.textContent = node.textContent.split(from).join(to);
+  }
+}
+
 const ICONS = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/>',
   rules: '<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
@@ -507,7 +528,7 @@ function renderSetup() {
         <span><strong>Dry run first</strong> (recommended)<small>For now it only shows what it would move. Turn it off in Settings when you're happy.</small></span></label>
       <label class="choice"><input type="radio" name="setup-mode" value="live" ${setup.dryRun ? '' : 'checked'}>
         <span><strong>Start tidying now</strong><small>New files move a few minutes after they arrive.</small></span></label>
-      <label class="setting"><span><strong>Start with Windows</strong><small>Runs quietly in the tray when you sign in.</small></span>
+      <label class="setting"><span><strong>${LOGIN}</strong><small>Runs quietly in the tray when you sign in.</small></span>
         <input type="checkbox" class="switch" id="setup-login" ${setup.startWithWindows ? 'checked' : ''}></label>`;
   }
 }
@@ -884,7 +905,7 @@ function updateBinButton() {
   $('bin-checked').disabled = picked.length === 0;
   $('bin-checked').textContent = picked.length
     ? `${check.dryRun ? 'Try binning' : 'Bin'} ${plural(picked.length, 'file')}`
-    : 'Send to Recycle Bin';
+    : `Send to ${BIN}`;
 }
 
 $('clutter-list').addEventListener('change', updateBinButton);
@@ -1016,7 +1037,7 @@ function renderArchiveProgress() {
   const p = archiveProgress;
   $('archive-progress').hidden = !p;
   if (!p) return;
-  const stage = { zipping: 'Zipping', checking: 'Checking', binning: 'Sending to the Recycle Bin' }[p.stage];
+  const stage = { zipping: 'Zipping', checking: 'Checking', binning: `Sending to the ${BIN}` }[p.stage];
   $('archive-progress-label').textContent = `${stage} ${baseName(p.folder)}…`;
   $('archive-progress-bar').value = p.total ? p.done / p.total : 0;
 }
@@ -1143,7 +1164,7 @@ $('archive-checked').addEventListener('click', async () => {
   const folders = pickedProjects();
   if (!folders.length) return;
   const size = formatSize(archiveScan.projects.filter((p) => folders.includes(p.folder)).reduce((sum, p) => sum + p.size, 0));
-  if (!archiveScan.dryRun && !confirm(`Archive ${plural(folders.length, 'folder')} (${size}) to ${state.archive.destination}?\n\nEach one is zipped and checked first. Only then does the original go to the Recycle Bin.`)) return;
+  if (!archiveScan.dryRun && !confirm(`Archive ${plural(folders.length, 'folder')} (${size}) to ${state.archive.destination}?\n\nEach one is zipped and checked first. Only then does the original go to the ${BIN}.`)) return;
   state.archive.busy = true;
   updateArchiveButton();
   try {
@@ -1237,7 +1258,7 @@ function renderJunk() {
       <li class="row-item">
         <span class="file-badge">${icon('trash')}</span>
         <div class="row-main">
-          <div class="row-title">Recycle Bin</div>
+          <div class="row-title">${BIN}</div>
           <div class="row-sub">${bin.count ? `${plural(bin.count, 'item')}. Emptying it is for good.` : 'Already empty'}</div>
         </div>
         <span class="share-num">${bin.size ? formatSize(bin.size) : ''}</span>
@@ -1297,7 +1318,7 @@ function updateBigButton() {
   const files = pickedBig();
   const size = big ? big.files.filter((f) => files.includes(f.file)).reduce((sum, f) => sum + f.size, 0) : 0;
   $('bin-big').disabled = !files.length;
-  $('bin-big').textContent = files.length ? `${big.dryRun ? 'Try binning' : 'Bin'} ${plural(files.length, 'file')} (${formatSize(size)})` : 'Send to Recycle Bin';
+  $('bin-big').textContent = files.length ? `${big.dryRun ? 'Try binning' : 'Bin'} ${plural(files.length, 'file')} (${formatSize(size)})` : `Send to ${BIN}`;
 }
 
 function renderClean() {
@@ -1341,10 +1362,10 @@ $('clear-junk').addEventListener('click', async () => {
 $('junk-list').addEventListener('click', async (e) => {
   if (!e.target.closest('#empty-bin')) return;
   const bin = junk.recycleBin;
-  if (!confirm(`Empty the Recycle Bin (${formatSize(bin.size)}, ${plural(bin.count, 'item')})?\n\nThis can't be undone.`)) return;
+  if (!confirm(`Empty the ${BIN} (${formatSize(bin.size)}, ${plural(bin.count, 'item')})?\n\nThis can't be undone.`)) return;
   const result = await window.folderTidy.emptyBin();
   if (!result.ok) { alert(result.message); return; }
-  if (result.dryRun) { $('junk-result').textContent = 'Dry run: the Recycle Bin was left as it is.'; return; }
+  if (result.dryRun) { $('junk-result').textContent = `Dry run: the ${BIN} was left as it is.`; return; }
   junk.recycleBin = { ...bin, count: 0, size: 0 };
   renderJunk();
 });
@@ -1397,6 +1418,7 @@ window.folderTidy.onCleanProgress((p) => {
   $('clean-progress').textContent = `${p.stage === 'big' ? 'Looked at' : 'Counted'} ${p.count.toLocaleString()} files…`;
 });
 
+localiseStaticText();
 window.folderTidy.onRunCheck(runCheck);
 window.folderTidy.onShowPage(showPage);
 

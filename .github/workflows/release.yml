@@ -1,7 +1,8 @@
 name: Release
 
-# Builds the Windows installer and portable exe, and publishes them to GitHub Releases.
-# Runs when a version tag is pushed, e.g. `git tag v0.2.0 && git push origin v0.2.0`.
+# Builds the Windows installer and portable exe, and the macOS dmg and zip (Apple Silicon and Intel),
+# and publishes them to GitHub Releases.
+# Runs when a version tag is pushed, e.g. `git tag v0.7.0 && git push origin v0.7.0`.
 # The tag must match the version in package.json.
 on:
   push:
@@ -11,14 +12,12 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    runs-on: windows-latest
+  # One job makes the draft release, so the Windows and macOS builds upload into the same
+  # release instead of each creating their own (which left two releases per tag before).
+  create-release:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
       - name: Check the tag matches package.json
         shell: bash
         run: |
@@ -27,19 +26,39 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version. Push $want instead."
             exit 1
           fi
-      - run: npm ci
-      - run: npm test
-      # The installer and the portable exe upload at the same time. If no release exists yet,
-      # each one creates its own and the tag ends up with two. So make one draft release
-      # first, let both uploads go into it, then publish it.
       - name: Create the draft release
         shell: bash
         run: gh release create "$GITHUB_REF_NAME" --draft --title "${GITHUB_REF_NAME#v}" --generate-notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: npm run dist -- --publish always
+
+  build:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist:win
+          - os: macos-latest
+            script: dist:mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run ${{ matrix.script }} -- --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
       - name: Publish the release
         shell: bash
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

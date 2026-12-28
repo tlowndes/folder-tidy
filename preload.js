@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // The only way the UI talks to the main process.
 contextBridge.exposeInMainWorld('folderTidy', {
+  // 'win32', 'darwin' or 'linux'. The UI uses it to name things the way each system does.
+  platform: process.platform,
   getState: () => ipcRenderer.invoke('get-state'),
   setPaused: (paused) => ipcRenderer.invoke('set-paused', paused),
   saveRules: (rules) => ipcRenderer.invoke('save-rules', rules),

@@ -1,7 +1,7 @@
 {
   "name": "folder-tidy",
   "productName": "Folder Tidy",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Watches Downloads and Documents and moves files to the right place, with undo",
   "main": "main.js",
   "author": "Tom Lowndes",
@@ -10,7 +10,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "dist": "electron-builder --win"
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac"
   },
   "dependencies": {
     "archiver": "^7.0.1",
@@ -49,8 +50,24 @@
     ],
     "asarUnpack": [
       "assets/icon.ico",
-      "assets/icon.png"
+      "assets/icon.png",
+      "assets/trayTemplate.png",
+      "assets/trayTemplate@2x.png"
     ],
+    "mac": {
+      "icon": "assets/icon.icns",
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "target": [
+        { "target": "dmg", "arch": ["arm64", "x64"] },
+        { "target": "zip", "arch": ["arm64", "x64"] }
+      ],
+      "artifactName": "Folder-Tidy-${version}-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "Folder Tidy ${version}"
+    },
     "nsis": {
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
