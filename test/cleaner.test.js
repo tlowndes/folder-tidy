@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { junkCategories, expandRoot, scanJunk, cleanJunk, findBigFiles, isInside, DAY } = require('../lib/cleaner');
-const { recycleBinInfo } = require('../lib/recyclebin');
+const { recycleBinInfo, emptyRecycleBin } = require('../lib/recyclebin');
 
 const TEST_ROOT = path.join(__dirname, '..', 'tmp-tests-cleaner');
 after(() => fs.rmSync(TEST_ROOT, { recursive: true, force: true }));
@@ -90,4 +90,27 @@ test('recycleBinInfo: unavailable off Windows, parsed from PowerShell on it', as
   assert.equal((await recycleBinInfo({ platform: 'linux' })).available, false);
   const run = (_cmd, _args, _opts, cb) => cb(null, '12 3456\r\n');
   assert.deepEqual(await recycleBinInfo({ platform: 'win32', run }), { available: true, count: 12, size: 3456 });
+});
+
+test('recycleBinInfo: macOS reads ~/.Trash, sizes come from du', async () => {
+  const fsp = require('fs/promises');
+  const os = require('os');
+  const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ft-home-'));
+  await fsp.mkdir(path.join(home, '.Trash'));
+  await fsp.writeFile(path.join(home, '.Trash', 'a.txt'), 'x');
+  await fsp.writeFile(path.join(home, '.Trash', 'b.txt'), 'y');
+  const run = (cmd, args, _opts, cb) => cb(null, '8\t' + args[1] + '\n');
+  assert.deepEqual(await recycleBinInfo({ platform: 'darwin', home, run }), { available: true, count: 2, size: 8 * 1024 });
+  const calls = [];
+  const runner = (cmd, args, _opts, cb) => { calls.push([cmd, ...args]); cb(null, ''); };
+  assert.deepEqual(await emptyRecycleBin({ platform: 'darwin', run: runner }), { ok: true });
+  assert.equal(calls[0][0], 'osascript');
+  await fsp.rm(home, { recursive: true, force: true });
+});
+
+test('junkCategories: macOS uses ~/Library caches and logs, not Windows folders', () => {
+  const cats = junkCategories({ platform: 'darwin', home: '/Users/tom', temp: '/var/folders/x/T' });
+  const roots = cats.flatMap((c) => c.roots);
+  assert.ok(roots.includes(path.join('/Users/tom', 'Library', 'Logs', 'DiagnosticReports')));
+  assert.ok(roots.every((r) => !r.toLowerCase().includes('appdata')));
 });

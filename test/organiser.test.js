@@ -92,6 +92,19 @@ test('isProtectedPath: Windows junctions inside Documents (My Music etc.) are pr
   assert.equal(isProtectedPath('C:\\Users\\tom\\Documents\\My Videos', WIN), true);
 });
 
+// macOS paths are checked with POSIX rules, so these pass on any system.
+const MAC = { pathApi: path.posix, home: '/Users/tom' };
+
+test('isProtectedPath: macOS system, Library and "@" or "." locations are protected', () => {
+  assert.equal(isProtectedPath('/Users/tom/Library/Mobile Documents/x.pdf', MAC), true);
+  assert.equal(isProtectedPath('/Users/tom/Library/CloudStorage/Dropbox/x.pdf', MAC), true);
+  assert.equal(isProtectedPath('/System/Library/x.plist', MAC), true);
+  assert.equal(isProtectedPath('/Users/tom/Documents/@archives/x.pdf', MAC), true);
+  assert.equal(isProtectedPath('/Users/tom/Documents/.git/x.txt', MAC), true);
+  assert.equal(isProtectedPath('/Users/tom/Documents/Invoices/x.pdf', MAC), false);
+  assert.equal(isProtectedPath('/Users/tom/Downloads/Library notes.pdf', MAC), false);
+});
+
 test('isPartialDownload: browser partial files are skipped', () => {
   assert.equal(isPartialDownload('file.crdownload'), true);
   assert.equal(isPartialDownload('file.part'), true);

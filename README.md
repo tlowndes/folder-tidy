@@ -1,6 +1,6 @@
 # Folder Tidy
 
-A Windows app that keeps Downloads and Documents tidy. It watches those folders and moves new files to the place you choose, based on rules you set. Only files sitting straight in a watched folder are moved; subfolders are always left alone. Every move can be undone.
+An app for Windows and macOS that keeps Downloads and Documents tidy. It watches those folders and moves new files to the place you choose, based on rules you set. Only files sitting straight in a watched folder are moved; subfolders are always left alone. Every move can be undone.
 
 ## How it works
 
@@ -26,7 +26,7 @@ A Windows app that keeps Downloads and Documents tidy. It watches those folders 
 ## Safety
 
 - Folders starting with `@` or `.` are never touched.
-- AppData, OneDrive, Proton Drive, Windows and Program Files are never touched.
+- AppData, OneDrive, Proton Drive, Windows and Program Files are never touched. On macOS, `~/Library` (including iCloud Drive and cloud-sync folders), `/System`, `/Library`, `/usr` and `/Applications` are never touched.
 - Sorting never deletes anything. Files are moved, and a name clash gets a number (`invoice (2).pdf`).
 - `desktop.ini`, `Thumbs.db` and Office `~$` lock files are never moved.
 - The only things deleted for good are the junk files on the Clean page, and only inside the known temp and cache folders, never following links, and never anything changed in the last day. Emptying the Recycle Bin asks first.
@@ -40,7 +40,8 @@ A Windows app that keeps Downloads and Documents tidy. It watches those folders 
 npm install
 npm test      # unit tests
 npm start     # run the app
-npm run dist  # build the Windows installer and portable exe
+npm run dist:win  # build the Windows installer and portable exe
+npm run dist:mac  # build the macOS dmg and zip (Apple Silicon and Intel)
 ```
 
 ## Release
@@ -52,7 +53,11 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-GitHub Actions builds the installer and portable exe on Windows and publishes them to [Releases](https://github.com/tlowndes/folder-tidy/releases).
+GitHub Actions builds the Windows installer and portable exe, and the macOS dmg and zip, and publishes them to [Releases](https://github.com/tlowndes/folder-tidy/releases).
+
+### macOS install
+
+The macOS builds are not signed or notarised yet, so macOS blocks the first launch. Open the app once from Finder with right-click, then Open. Auto-update is also off on macOS until the app is signed. Updates there mean downloading the new dmg.
 
 ## Layout
 

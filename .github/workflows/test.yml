@@ -1,6 +1,6 @@
 name: Tests
 
-# Runs the tests on every pull request and on main, on Windows (where the app runs)
+# Runs the tests on every pull request and on main, on Windows and macOS (where the app runs)
 # and Linux (to catch anything that only works by luck on one system).
 on:
   pull_request:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
