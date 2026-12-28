@@ -232,9 +232,10 @@ test('isTopLevel: only files straight inside a watched folder are tidied', () =>
 
 test('canUpdate: only the installed app updates itself', () => {
   const { canUpdate } = require('../lib/updater');
-  assert.equal(canUpdate({ isPackaged: true }, {}), true);
-  assert.equal(canUpdate({ isPackaged: false }, {}), false, 'dev build');
-  assert.equal(canUpdate({ isPackaged: true }, { PORTABLE_EXECUTABLE_DIR: 'C:\\x' }), false, 'portable exe');
+  assert.equal(canUpdate({ isPackaged: true }, {}, 'win32'), true);
+  assert.equal(canUpdate({ isPackaged: false }, {}, 'win32'), false, 'dev build');
+  assert.equal(canUpdate({ isPackaged: true }, { PORTABLE_EXECUTABLE_DIR: 'C:\\x' }, 'win32'), false, 'portable exe');
+  assert.equal(canUpdate({ isPackaged: true }, {}, 'darwin'), false, 'unsigned Mac builds');
 });
 
 test('digest isDue: once a day after the set time, catching up if the PC was off', () => {

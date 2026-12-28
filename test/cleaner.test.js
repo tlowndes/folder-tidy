@@ -24,7 +24,7 @@ test('junkCategories: browser profiles are found through "*"', async () => {
   const local = tempDir();
   fs.mkdirSync(path.join(local, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'), { recursive: true });
   fs.mkdirSync(path.join(local, 'Google', 'Chrome', 'User Data', 'Profile 1', 'Cache'), { recursive: true });
-  const cats = junkCategories({ localAppData: local, temp: path.join(local, 'Temp') });
+  const cats = junkCategories({ platform: 'win32', localAppData: local, temp: path.join(local, 'Temp') });
   const browsers = cats.find((c) => c.id === 'browsers');
   const found = await expandRoot(browsers.roots[0]);
   assert.equal(found.length, 2);
@@ -37,7 +37,7 @@ test('scanJunk + cleanJunk: clears old files only, keeps the folders, and dry ru
   write(path.join(temp, 'setup', 'old.cab'), 200, 3);
   write(path.join(temp, 'fresh.tmp'), 50, 0);
   // windir is blanked so the runner's real C:\Windows\Temp isn't counted on Windows.
-  const cats = junkCategories({ localAppData: local, temp, windir: '' }).filter((c) => c.id === 'temp');
+  const cats = junkCategories({ platform: 'win32', localAppData: local, temp, windir: '' }).filter((c) => c.id === 'temp');
 
   const [scan] = await scanJunk(cats);
   assert.equal(scan.count, 2);
@@ -60,7 +60,7 @@ test('cleanJunk: thumbnail cache only takes thumbcache files, and unknown ids do
   const explorer = path.join(local, 'Microsoft', 'Windows', 'Explorer');
   write(path.join(explorer, 'thumbcache_256.db'), 10, 3);
   write(path.join(explorer, 'other.db'), 10, 3);
-  const cats = junkCategories({ localAppData: local, temp: path.join(local, 'Temp') });
+  const cats = junkCategories({ platform: 'win32', localAppData: local, temp: path.join(local, 'Temp') });
   const results = await cleanJunk(cats, ['thumbs', 'everything']);
   assert.equal(results[0].deleted, 1);
   assert.ok(fs.existsSync(path.join(explorer, 'other.db')));
