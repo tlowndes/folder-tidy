@@ -13,6 +13,7 @@ const { scanFolders, suggestRules, explainFile } = require('./lib/scan');
 const { Updater } = require('./lib/updater');
 const { NEEDS_LOOK, isDue, buildDigest } = require('./lib/digest');
 const { findClutter } = require('./lib/clutter');
+const { listRemovableDrives, newDrives } = require('./lib/drives');
 const { isProtectedPath } = require('./lib/safety');
 const { buildStats, trimFreed } = require('./lib/stats');
 const { junkCategories, scanJunk, cleanJunk, findBigFiles, MB } = require('./lib/cleaner');
@@ -125,6 +126,29 @@ function startWatching() {
   watcher.start(config.data.sources);
 }
 
+// USB drives plugged in right now. They are only ever previewed in Check now, never watched.
+let usbDrives = [];
+
+// Saved folders plus plugged-in USB drives, for previews. Only the watcher moves files on
+// its own, and it never looks at these.
+function previewSources() {
+  const saved = config.data.sources.filter((s) => s.enabled);
+  return [...saved, ...usbDrives.map((drive) => ({ path: drive, enabled: true, auto: false }))];
+}
+
+// Checks for USB drives every 20 seconds. A new one gets a notification that offers a preview.
+async function pollDrives() {
+  const now = await listRemovableDrives();
+  const arrived = newDrives(usbDrives, now);
+  usbDrives = now;
+  if (arrived.length && config.data.settings.notifications !== 'off') {
+    for (const drive of arrived) {
+      notify('USB drive plugged in', `${drive} · Preview a tidy? Nothing moves until you say so.`, () => showCheck());
+    }
+  }
+  if (arrived.length) refreshUi();
+}
+
 // Common folders worth offering with one click, if they aren't watched yet. Desktop moved
 // into OneDrive counts as protected, so it isn't offered then.
 function suggestedSources() {
@@ -173,7 +197,7 @@ function logFreed(bytes, kind) {
 
 // Where clutter is looked for: the watched folders, plus the Installers rule's folder.
 function clutterFolders() {
-  const folders = config.data.sources.filter((s) => s.enabled).map((s) => s.path);
+  const folders = previewSources().map((s) => s.path);
   const installers = config.data.rules.find((r) => r.id === 'installers' && r.enabled && r.destination);
   if (installers) folders.push(installers.destination);
   return folders;
@@ -183,7 +207,7 @@ function clutterFolders() {
 async function checkNow() {
   // Forget ignored files that are gone, so the list doesn't grow for ever.
   config.data.ignored = config.data.ignored.filter((p) => fs.existsSync(p));
-  const results = await scanFoldersWithText(config.data.sources, config.data.rules, { ignored: config.data.ignored });
+  const results = await scanFoldersWithText(previewSources(), config.data.rules, { ignored: config.data.ignored });
   let clutter = [];
   try {
     clutter = findClutter(clutterFolders(), { ignored: config.data.ignored });
@@ -207,7 +231,7 @@ async function checkNow() {
 async function moveChecked(files) {
   const { dryRun } = config.data.settings;
   const texts = await textsFor(files, config.data.rules);
-  const watched = config.data.sources.filter((s) => s.enabled).map((s) => path.resolve(s.path).toLowerCase());
+  const watched = previewSources().map((s) => path.resolve(s.path).toLowerCase());
   const results = files.map((file) => {
     // Only files straight inside a watched folder, which is all a check ever offers.
     if (!watched.includes(path.resolve(path.dirname(file)).toLowerCase())) {
@@ -755,6 +779,8 @@ app.whenReady().then(() => {
   updater.start();
   sendDigestIfDue();
   setInterval(() => { sendDigestIfDue(); archiveCheckIfDue(); rebuildTray(); }, 60 * 1000);
+  pollDrives();
+  setInterval(pollDrives, 20 * 1000);
   // A little after start-up, so it doesn't slow the app opening.
   setTimeout(() => archiveCheckIfDue(), 30 * 1000);
   app.on('activate', () => { win.show(); });
