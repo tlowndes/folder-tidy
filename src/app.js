@@ -182,7 +182,10 @@ function ruleCard(r, i) {
         <div class="field field-full">
           <span class="field-label">Text inside the file <span class="optional">(optional, Word and text files)</span></span>
           <div class="sub-row">
-            <input type="text" class="input rule-words" value="${esc((r.contentWords || []).join(', '))}" placeholder="invoice, receipt">
+            <div class="chips word-chips" aria-label="Words to look for">
+              ${(r.contentWords || []).map((w, k) => `<span class="chip">${esc(w)} <button class="word-x" data-word="${k}" aria-label="Remove ${esc(w)}">×</button></span>`).join('')}
+              <input type="text" class="input rule-word-add" placeholder="Type a word, then Enter">
+            </div>
             <div class="segmented" role="radiogroup" aria-label="Match any or all words">
               <label><input type="radio" class="rule-mode" name="mode-${i}" value="any" ${(r.contentMode || 'any') === 'any' ? 'checked' : ''}><span>Any word</span></label>
               <label><input type="radio" class="rule-mode" name="mode-${i}" value="all" ${r.contentMode === 'all' ? 'checked' : ''}><span>All words</span></label>
@@ -241,7 +244,6 @@ function readRulesFromDom() {
     r.namePattern = card.querySelector('.rule-pattern').value.trim();
     r.minSizeMB = Math.max(0, Math.round(Number(card.querySelector('.rule-size').value) || 0));
     r.olderThanDays = Math.max(0, Math.round(Number(card.querySelector('.rule-age').value) || 0));
-    r.contentWords = card.querySelector('.rule-words').value.split(',').map((w) => w.trim()).filter(Boolean);
     r.contentMode = card.querySelector('.rule-mode:checked')?.value || 'any';
     r.subfolders = card.querySelector('.rule-sub:checked')?.value || '';
     r.cleanName = card.querySelector('.rule-clean').checked;
@@ -608,7 +610,9 @@ $('rules-list').addEventListener('click', async (e) => {
   if (!btn) return;
   readRulesFromDom();
 
-  if (btn.classList.contains('delete-rule')) {
+  if (btn.classList.contains('word-x')) {
+    rulesDraft[i].contentWords.splice(Number(btn.dataset.word), 1);
+  } else if (btn.classList.contains('delete-rule')) {
     rulesDraft.splice(i, 1);
   } else if (btn.classList.contains('move-up') && i > 0) {
     [rulesDraft[i - 1], rulesDraft[i]] = [rulesDraft[i], rulesDraft[i - 1]];
@@ -622,6 +626,21 @@ $('rules-list').addEventListener('click', async (e) => {
     return;
   }
   renderRules();
+});
+
+// Enter in the word box adds the word (or words, separated by commas) to the rule.
+$('rules-list').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.classList.contains('rule-word-add')) return;
+  e.preventDefault();
+  const card = e.target.closest('.rule');
+  const i = Number(card.dataset.index);
+  readRulesFromDom();
+  const words = e.target.value.split(',').map((w) => w.trim()).filter(Boolean);
+  const list = rulesDraft[i].contentWords || [];
+  for (const w of words) if (!list.some((x) => x.toLowerCase() === w.toLowerCase())) list.push(w);
+  rulesDraft[i].contentWords = list;
+  renderRules();
+  $('rules-list').querySelectorAll('.rule')[i]?.querySelector('.rule-word-add')?.focus();
 });
 
 $('rules-list').addEventListener('input', (e) => {

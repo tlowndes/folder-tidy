@@ -374,7 +374,9 @@ td.action { text-align: right; }
 .btn-row[hidden] { display: none; }
 .copy-picks { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .copy-picks .tick { font-size: 12.5px; word-break: break-all; }
-.rule-words { flex: 1; min-width: 200px; }
+.word-chips { flex: 1; min-width: 200px; align-items: center; }
+.word-chips .rule-word-add { flex: 1; min-width: 180px; }
+.word-x { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0 0 4px; font-size: 14px; line-height: 1; }
 
 /* This week */
 .stat-note { color: var(--muted); font-size: 12px; margin-top: 4px; }

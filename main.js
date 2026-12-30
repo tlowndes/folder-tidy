@@ -22,6 +22,8 @@ const { inQuietHours, pauseEnd } = require('./lib/schedule');
 const { makeBackup, readBackup } = require('./lib/backup');
 const { findDuplicates } = require('./lib/duplicates');
 const { findBigOld } = require('./lib/big-old');
+const { scanFoldersWithText } = require('./lib/scan');
+const { textsFor } = require('./lib/contentmatch');
 
 const DATA_DIR = path.join(app.getPath('appData'), 'folder-tidy');
 const DEFAULT_SOURCES = [
@@ -64,15 +66,17 @@ function notify(title, body, onClick) {
 let dryRunCount = 0;
 
 // Sends the daily summary once its time has passed. Checked every minute.
-function sendDigestIfDue(now = Date.now()) {
+let digestBusy = false;
+async function sendDigestIfDue(now = Date.now()) {
   const { notifications, digestTime, digestLastSent, quietStart, quietEnd } = config.data.settings;
-  if (notifications !== 'daily' || !isDue(now, digestTime, digestLastSent)) return;
+  if (digestBusy || notifications !== 'daily' || !isDue(now, digestTime, digestLastSent)) return;
   if (inQuietHours(now, quietStart, quietEnd)) return;
+  digestBusy = true;
   const since = digestLastSent ? new Date(digestLastSent).getTime() : now - 24 * 60 * 60 * 1000;
   const moves = history.entries.filter((e) => new Date(e.time).getTime() > since);
   let needsLook = 0;
   try {
-    needsLook = scanFolders(config.data.sources, config.data.rules, { ignored: config.data.ignored }).filter((r) => NEEDS_LOOK.includes(r.reason)).length;
+    needsLook = (await scanFoldersWithText(config.data.sources, config.data.rules, { ignored: config.data.ignored })).filter((r) => NEEDS_LOOK.includes(r.reason)).length;
   } catch (err) {
     console.error('[folder-tidy] digest scan', err);
   }
@@ -81,6 +85,7 @@ function sendDigestIfDue(now = Date.now()) {
   dryRunCount = 0;
   config.data.settings.digestLastSent = new Date(now).toISOString();
   config.save();
+  digestBusy = false;
 }
 
 function refreshUi() {
@@ -175,10 +180,10 @@ function clutterFolders() {
 }
 
 // Looks at every file in the watched folders now, without moving anything.
-function checkNow() {
+async function checkNow() {
   // Forget ignored files that are gone, so the list doesn't grow for ever.
   config.data.ignored = config.data.ignored.filter((p) => fs.existsSync(p));
-  const results = scanFolders(config.data.sources, config.data.rules, { ignored: config.data.ignored });
+  const results = await scanFoldersWithText(config.data.sources, config.data.rules, { ignored: config.data.ignored });
   let clutter = [];
   try {
     clutter = findClutter(clutterFolders(), { ignored: config.data.ignored });
@@ -199,8 +204,9 @@ function checkNow() {
 
 // Moves the files picked from a check. Each one is checked again first, as things may
 // have changed since the preview. Returns what happened to each file.
-function moveChecked(files) {
+async function moveChecked(files) {
   const { dryRun } = config.data.settings;
+  const texts = await textsFor(files, config.data.rules);
   const watched = config.data.sources.filter((s) => s.enabled).map((s) => path.resolve(s.path).toLowerCase());
   const results = files.map((file) => {
     // Only files straight inside a watched folder, which is all a check ever offers.
@@ -208,7 +214,7 @@ function moveChecked(files) {
       return { file, ok: false, message: 'Not in a watched folder' };
     }
     try {
-      const plan = explainFile(file, config.data.rules, { ignored: config.data.ignored });
+      const plan = explainFile(file, config.data.rules, { ignored: config.data.ignored, texts });
       if (plan.action !== 'move') return { file, ok: false, message: plan.message };
       const done = applyPlan({ from: file, destDir: plan.destDir, ruleId: plan.ruleId, name: plan.name, size: plan.size }, { dryRun, history });
       return { file, ok: true, to: done.to, dryRun };

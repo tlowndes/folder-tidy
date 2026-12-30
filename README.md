@@ -24,7 +24,7 @@ A Windows app that keeps Downloads and Documents tidy. It watches those folders 
 - **Pause for a while:** Pause on Home, or in the tray, for 1 hour, until tomorrow, or until you resume. A timed pause carries on after a restart.
 - **Quiet hours:** Settings can stop pop-ups between two times (22:00 to 08:00, say). The daily summary waits until they end.
 - **Rules backup:** Settings can export your rules and settings to a .json file, and import them again. The rules being replaced are saved first.
-- **Text inside files:** a rule can also need some words to be in the file's text (any or all of them). Works for plain text files and Word (.docx). PDFs aren't read yet.
+- **Text inside files:** a rule can also need some words to be in the file's text (any or all of them). Works for PDFs, Word (.docx) and plain text files. Scanned PDFs have no text to read, so they won't match.
 - **Duplicates (Clean):** finds files with the same content in Downloads, Documents and your watched folders. You pick the copy to keep; the rest go to the Recycle Bin.
 - **Big old downloads (Clean):** lists big files in Downloads that haven't changed for 30 days, 6 months or a year. Nothing is ticked for you.
 - **Notifications:** by default you get one daily summary (6pm, changeable) with what moved and how many files need a look, instead of a pop-up per file. If the PC is off at that time, it arrives when Folder Tidy next starts. You can switch to a pop-up for each move, or turn them off.
