@@ -180,6 +180,16 @@ function ruleCard(r, i) {
           <span class="unit-field"><input type="number" min="0" step="1" class="input num-input rule-age" value="${r.olderThanDays || ''}" placeholder="Any"> days</span>
         </div>
         <div class="field field-full">
+          <span class="field-label">Text inside the file <span class="optional">(optional, Word and text files)</span></span>
+          <div class="sub-row">
+            <input type="text" class="input rule-words" value="${esc((r.contentWords || []).join(', '))}" placeholder="invoice, receipt">
+            <div class="segmented" role="radiogroup" aria-label="Match any or all words">
+              <label><input type="radio" class="rule-mode" name="mode-${i}" value="any" ${(r.contentMode || 'any') === 'any' ? 'checked' : ''}><span>Any word</span></label>
+              <label><input type="radio" class="rule-mode" name="mode-${i}" value="all" ${r.contentMode === 'all' ? 'checked' : ''}><span>All words</span></label>
+            </div>
+          </div>
+        </div>
+        <div class="field field-full">
           <span class="field-label">Move to</span>
           <div class="dest">
             <span class="dest-path ${noDest ? 'none' : ''}">${noDest ? 'No folder chosen. This rule does nothing yet.' : esc(r.destination)}</span>
@@ -231,6 +241,8 @@ function readRulesFromDom() {
     r.namePattern = card.querySelector('.rule-pattern').value.trim();
     r.minSizeMB = Math.max(0, Math.round(Number(card.querySelector('.rule-size').value) || 0));
     r.olderThanDays = Math.max(0, Math.round(Number(card.querySelector('.rule-age').value) || 0));
+    r.contentWords = card.querySelector('.rule-words').value.split(',').map((w) => w.trim()).filter(Boolean);
+    r.contentMode = card.querySelector('.rule-mode:checked')?.value || 'any';
     r.subfolders = card.querySelector('.rule-sub:checked')?.value || '';
     r.cleanName = card.querySelector('.rule-clean').checked;
     r.datePrefix = card.querySelector('.rule-date').checked;
@@ -325,6 +337,8 @@ function renderSettings() {
   $('s-update').checked = state.settings.autoUpdate;
   document.querySelectorAll('[name="s-notify"]').forEach((r) => { r.checked = r.value === state.settings.notifications; });
   $('s-digest-time').value = state.settings.digestTime;
+  $('s-quiet-start').value = state.settings.quietStart || '';
+  $('s-quiet-end').value = state.settings.quietEnd || '';
   renderNotifyHelp();
   renderUpdate();
   $('s-delay').value = state.settings.delaySeconds;
@@ -560,10 +574,21 @@ $('setup-next').addEventListener('click', async () => {
 
 // ---------- Home ----------
 
+// Pause opens the choices. Resume carries straight on.
 $('pause-btn').addEventListener('click', async () => {
-  state = await window.folderTidy.setPaused(!state.paused);
-  renderHome();
+  if (state.paused) {
+    state = await window.folderTidy.setPaused(false);
+    renderHome();
+    return;
+  }
+  $('pause-choices').hidden = !$('pause-choices').hidden;
 });
+
+document.querySelectorAll('[data-pause]').forEach((btn) => btn.addEventListener('click', async () => {
+  state = await window.folderTidy.setPaused(btn.dataset.pause);
+  $('pause-choices').hidden = true;
+  renderHome();
+}));
 
 // ---------- Rules ----------
 
@@ -721,6 +746,8 @@ $('save-settings').addEventListener('click', async () => {
     autoUpdate: $('s-update').checked,
     notifications: notifyMode(),
     digestTime: $('s-digest-time').value || '18:00',
+    quietStart: $('s-quiet-start').value,
+    quietEnd: $('s-quiet-end').value,
     delaySeconds: Number($('s-delay').value),
   });
   await refresh();
@@ -1361,6 +1388,160 @@ $('scan-big').addEventListener('click', () => busyButton($('scan-big'), 'Looking
 }));
 
 $('big-list').addEventListener('change', updateBigButton);
+
+// ---------- Clean: duplicates ----------
+
+let dupes = null;      // the last duplicate scan
+let dupeKeep = {};     // group index -> the copy to keep (defaults to the newest)
+
+const keptCopy = (gi) => dupeKeep[gi] ?? dupes.groups[gi].copies[0].file;
+
+function renderDupes() {
+  $('dupes-results').hidden = !dupes;
+  if (!dupes) return;
+  $('dupes-list').innerHTML = dupes.groups.length
+    ? dupes.groups.map((g, gi) => `
+        <li class="row-item">
+          <div class="row-main">
+            <div class="row-title">${esc(baseName(g.copies[0].file))} <span class="muted">· ${plural(g.copies.length, 'copy')} · ${formatSize(g.size)} each</span></div>
+            <div class="copy-picks">${g.copies.map((c) => `
+              <label class="tick"><input type="radio" class="dupe-keep" name="keep-${gi}" data-group="${gi}" value="${esc(c.file)}" ${c.file === keptCopy(gi) ? 'checked' : ''}> ${esc(c.file)} <span class="muted">· ${ago(c.mtimeMs)}</span></label>`).join('')}</div>
+          </div>
+        </li>`).join('')
+    : '<li class="empty">No duplicates found. Nice.</li>';
+  updateDupeButton();
+}
+
+// Every copy that isn't the one being kept.
+function dupesToBin() {
+  return dupes.groups.flatMap((g, gi) => g.copies.map((c) => c.file).filter((f) => f !== keptCopy(gi)));
+}
+
+function updateDupeButton() {
+  const files = dupesToBin();
+  $('bin-dupes').disabled = !files.length;
+  $('bin-dupes').textContent = files.length ? `${dupes.dryRun ? 'Try binning' : 'Bin'} ${plural(files.length, 'copy')}` : 'Send to Recycle Bin';
+}
+
+$('scan-dupes').addEventListener('click', () => busyButton($('scan-dupes'), 'Looking…', async () => {
+  const result = await window.folderTidy.cleanScanDupes();
+  if (result.busy) return;
+  dupes = result;
+  dupeKeep = {};
+  $('dupes-result').textContent = '';
+  renderDupes();
+}));
+
+$('dupes-list').addEventListener('change', (e) => {
+  const input = e.target.closest('.dupe-keep');
+  if (!input) return;
+  dupeKeep[Number(input.dataset.group)] = input.value;
+  updateDupeButton();
+});
+
+$('bin-dupes').addEventListener('click', async () => {
+  const files = dupesToBin();
+  if (!files.length) return;
+  await busyButton($('bin-dupes'), 'Binning…', async () => {
+    const results = await window.folderTidy.cleanBinDupes(files);
+    const ok = results.filter((r) => r.ok).length;
+    $('dupes-result').textContent = dupes.dryRun ? `Dry run: would bin ${plural(ok, 'copy')}` : `Sent ${plural(ok, 'copy')} to the Recycle Bin`;
+  });
+  dupes = await window.folderTidy.cleanScanDupes();
+  dupeKeep = {};
+  renderDupes();
+});
+
+// ---------- Clean: big old downloads ----------
+
+let old = null;  // the last big-old scan
+
+function renderOld() {
+  $('old-results').hidden = !old;
+  if (!old) return;
+  const label = old.olderThanDays >= 365 ? '1 year' : old.olderThanDays >= 180 ? '6 months' : `${old.olderThanDays} days`;
+  $('old-list').innerHTML = old.files.length
+    ? old.files.map((f) => `
+        <li class="row-item">
+          <label class="check-row">
+            <input type="checkbox" class="old-pick" value="${esc(f.file)}">
+            <span class="file-badge">${icon('file')}</span>
+            <div class="row-main">
+              <div class="row-title" title="${esc(f.file)}">${esc(baseName(f.file))}</div>
+              <div class="row-sub" title="${esc(parentOf(f.file))}">${formatSize(f.size)} · changed ${ago(f.mtimeMs)} · ${esc(parentOf(f.file))}</div>
+            </div>
+          </label>
+        </li>`).join('')
+    : `<li class="empty">Nothing over the size and age you set in ${esc(baseName(old.folder))}.</li>`;
+  $('old-hint').textContent = `Downloads files over ${state.cleaner.oldMinMB} MB, not changed in ${label} or more.`;
+  updateOldButton();
+}
+
+function pickedOld() {
+  return [...document.querySelectorAll('.old-pick:checked')].map((cb) => cb.value);
+}
+
+function updateOldButton() {
+  const n = pickedOld().length;
+  $('bin-old').disabled = !n;
+  $('bin-old').textContent = n ? `${old.dryRun ? 'Try binning' : 'Bin'} ${plural(n, 'file')}` : 'Send to Recycle Bin';
+}
+
+$('scan-old').addEventListener('click', () => busyButton($('scan-old'), 'Looking…', async () => {
+  const result = await window.folderTidy.cleanScanOld();
+  if (result.busy) return;
+  old = result;
+  renderOld();
+}));
+
+document.querySelectorAll('[name="old-age"]').forEach((r) => r.addEventListener('change', async () => {
+  state = await window.folderTidy.saveCleaner({ oldDays: Number(r.value) });
+  if (old) {
+    old = await window.folderTidy.cleanScanOld();
+    renderOld();
+  }
+}));
+
+$('old-list').addEventListener('change', updateOldButton);
+
+$('bin-old').addEventListener('click', async () => {
+  const files = pickedOld();
+  if (!files.length) return;
+  await busyButton($('bin-old'), 'Binning…', async () => {
+    await window.folderTidy.cleanBinOld(files);
+  });
+  old = await window.folderTidy.cleanScanOld();
+  renderOld();
+});
+
+// ---------- Settings: rules backup ----------
+
+function showBackupStatus(text) {
+  $('backup-status').hidden = !text;
+  $('backup-status').textContent = text || '';
+}
+
+$('export-rules').addEventListener('click', async () => {
+  try {
+    const file = await window.folderTidy.exportRules();
+    if (file) showBackupStatus(`Saved to ${file}`);
+  } catch (err) {
+    showBackupStatus(`Couldn't save the backup: ${err.message}`);
+  }
+});
+
+$('import-rules').addEventListener('click', async () => {
+  try {
+    const result = await window.folderTidy.importRules();
+    if (!result) return;
+    state = result;
+    rulesDraft = null;
+    renderAll();
+    showBackupStatus(`Imported ${plural(state.rules.length, 'rule')}. The old ones are saved in ${result.keptBackup}`);
+  } catch (err) {
+    showBackupStatus(err.message);
+  }
+});
 $('big-list').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-show-file]');
   if (btn) window.folderTidy.showItem(btn.dataset.showFile);
