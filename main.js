@@ -19,6 +19,12 @@ const { buildStats, trimFreed } = require('./lib/stats');
 const { junkCategories, scanJunk, cleanJunk, findBigFiles, MB } = require('./lib/cleaner');
 const { recycleBinInfo, emptyRecycleBin } = require('./lib/recyclebin');
 const { findIdleProjects, archiveFolder, restoreArchive, formatSize } = require('./lib/archive');
+const { inQuietHours, pauseEnd } = require('./lib/schedule');
+const { makeBackup, readBackup } = require('./lib/backup');
+const { findDuplicates } = require('./lib/duplicates');
+const { findBigOld } = require('./lib/big-old');
+const { scanFoldersWithText } = require('./lib/scan');
+const { textsFor } = require('./lib/contentmatch');
 
 const DATA_DIR = path.join(app.getPath('appData'), 'folder-tidy');
 const DEFAULT_SOURCES = [
@@ -49,6 +55,9 @@ const TRAY_ICON_PATH = process.platform === 'win32' ? ICON_PATH : path.join(__di
 
 function notify(title, body, onClick) {
   if (!Notification.isSupported()) return;
+  // Quiet hours: no pop-ups at all. The daily summary waits for them to end.
+  const { quietStart, quietEnd } = config.data.settings;
+  if (inQuietHours(Date.now(), quietStart, quietEnd)) return;
   const n = new Notification({ title, body });
   if (onClick) n.on('click', onClick);
   n.show();
@@ -58,14 +67,17 @@ function notify(title, body, onClick) {
 let dryRunCount = 0;
 
 // Sends the daily summary once its time has passed. Checked every minute.
-function sendDigestIfDue(now = Date.now()) {
-  const { notifications, digestTime, digestLastSent } = config.data.settings;
-  if (notifications !== 'daily' || !isDue(now, digestTime, digestLastSent)) return;
+let digestBusy = false;
+async function sendDigestIfDue(now = Date.now()) {
+  const { notifications, digestTime, digestLastSent, quietStart, quietEnd } = config.data.settings;
+  if (digestBusy || notifications !== 'daily' || !isDue(now, digestTime, digestLastSent)) return;
+  if (inQuietHours(now, quietStart, quietEnd)) return;
+  digestBusy = true;
   const since = digestLastSent ? new Date(digestLastSent).getTime() : now - 24 * 60 * 60 * 1000;
   const moves = history.entries.filter((e) => new Date(e.time).getTime() > since);
   let needsLook = 0;
   try {
-    needsLook = scanFolders(config.data.sources, config.data.rules, { ignored: config.data.ignored }).filter((r) => NEEDS_LOOK.includes(r.reason)).length;
+    needsLook = (await scanFoldersWithText(config.data.sources, config.data.rules, { ignored: config.data.ignored })).filter((r) => NEEDS_LOOK.includes(r.reason)).length;
   } catch (err) {
     console.error('[folder-tidy] digest scan', err);
   }
@@ -74,6 +86,7 @@ function sendDigestIfDue(now = Date.now()) {
   dryRunCount = 0;
   config.data.settings.digestLastSent = new Date(now).toISOString();
   config.save();
+  digestBusy = false;
 }
 
 function refreshUi() {
@@ -191,10 +204,10 @@ function clutterFolders() {
 }
 
 // Looks at every file in the watched folders now, without moving anything.
-function checkNow() {
+async function checkNow() {
   // Forget ignored files that are gone, so the list doesn't grow for ever.
   config.data.ignored = config.data.ignored.filter((p) => fs.existsSync(p));
-  const results = scanFolders(previewSources(), config.data.rules, { ignored: config.data.ignored });
+  const results = await scanFoldersWithText(previewSources(), config.data.rules, { ignored: config.data.ignored });
   let clutter = [];
   try {
     clutter = findClutter(clutterFolders(), { ignored: config.data.ignored });
@@ -215,8 +228,9 @@ function checkNow() {
 
 // Moves the files picked from a check. Each one is checked again first, as things may
 // have changed since the preview. Returns what happened to each file.
-function moveChecked(files) {
+async function moveChecked(files) {
   const { dryRun } = config.data.settings;
+  const texts = await textsFor(files, config.data.rules);
   const watched = previewSources().map((s) => path.resolve(s.path).toLowerCase());
   const results = files.map((file) => {
     // Only files straight inside a watched folder, which is all a check ever offers.
@@ -224,7 +238,7 @@ function moveChecked(files) {
       return { file, ok: false, message: 'Not in a watched folder' };
     }
     try {
-      const plan = explainFile(file, config.data.rules, { ignored: config.data.ignored });
+      const plan = explainFile(file, config.data.rules, { ignored: config.data.ignored, texts });
       if (plan.action !== 'move') return { file, ok: false, message: plan.message };
       const done = applyPlan({ from: file, destDir: plan.destDir, ruleId: plan.ruleId, name: plan.name, size: plan.size }, { dryRun, history });
       return { file, ok: true, to: done.to, dryRun };
@@ -524,7 +538,13 @@ function createTray() {
       { label: summary, enabled: false },
       { type: 'separator' },
       { label: 'Open', click: () => { win.show(); win.focus(); } },
-      { label: watcher.paused ? 'Resume' : 'Pause', click: () => { watcher.paused ? watcher.resume() : watcher.pause(); rebuild(); refreshUi(); } },
+      watcher.paused
+        ? { label: 'Resume', click: () => setPause(null) }
+        : { label: 'Pause', submenu: [
+          { label: 'For 1 hour', click: () => setPause('1h') },
+          { label: 'Until tomorrow', click: () => setPause('tomorrow') },
+          { label: 'Until I resume', click: () => setPause('forever') },
+        ] },
       { label: 'Check now', click: () => showCheck() },
       { label: 'Archive old projects', click: () => showArchive() },
       { label: 'Undo last move', click: () => {
@@ -544,9 +564,9 @@ function createTray() {
 }
 
 ipcMain.handle('get-state', () => state());
-ipcMain.handle('set-paused', (_e, paused) => {
-  paused ? watcher.pause() : watcher.resume();
-  refreshUi();
+// Accepts false (resume), true (pause until resumed), or '1h', 'tomorrow', 'forever'.
+ipcMain.handle('set-paused', (_e, value) => {
+  setPause(value === false ? null : value === true ? 'forever' : value);
   return state();
 });
 ipcMain.handle('save-rules', (_e, rules) => {
@@ -595,6 +615,8 @@ ipcMain.handle('clean-scan-big', () => scanBigNow());
 ipcMain.handle('clean-bin-big', (_e, files) => binBigFiles(files));
 ipcMain.handle('save-cleaner', (_e, patch) => {
   const c = config.data.cleaner;
+  if ('oldDays' in patch) c.oldDays = [30, 180, 365].includes(Number(patch.oldDays)) ? Number(patch.oldDays) : 180;
+  if ('oldMinMB' in patch) c.oldMinMB = Math.max(1, Math.round(Number(patch.oldMinMB) || 100));
   if ('bigFolders' in patch) c.bigFolders = patch.bigFolders.filter((p) => typeof p === 'string');
   if ('bigFileMB' in patch) c.bigFileMB = Math.max(1, Math.round(Number(patch.bigFileMB) || 500));
   config.save();
@@ -611,6 +633,135 @@ ipcMain.handle('archive-ignore', (_e, folder, ignore) => {
   config.save();
   return archiveScan();
 });
+// ---------- Pause ----------
+
+let pauseTimer = null;
+
+// Pauses until a time ('1h', 'tomorrow' or 'forever'), or resumes with null.
+function setPause(choice) {
+  clearTimeout(pauseTimer);
+  pauseTimer = null;
+  if (!choice) {
+    watcher.resume();
+    config.data.settings.pauseUntil = null;
+  } else {
+    const end = pauseEnd(choice);
+    config.data.settings.pauseUntil = end === Infinity ? 'forever' : new Date(end).toISOString();
+    watcher.pause();
+    if (end !== Infinity) pauseTimer = setTimeout(() => setPause(null), end - Date.now());
+  }
+  config.save();
+  refreshUi();
+}
+
+// After a restart, a timed pause carries on until it ends.
+function restorePause() {
+  const until = config.data.settings.pauseUntil;
+  if (!until) return;
+  if (until === 'forever') { watcher.pause(); return; }
+  const end = new Date(until).getTime();
+  if (end > Date.now()) {
+    watcher.pause();
+    pauseTimer = setTimeout(() => setPause(null), end - Date.now());
+  } else {
+    setPause(null);
+  }
+}
+
+// ---------- Rules backup ----------
+
+ipcMain.handle('export-rules', async () => {
+  const result = await dialog.showSaveDialog(win, {
+    title: 'Save rules backup',
+    defaultPath: 'folder-tidy-rules.json',
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  fs.writeFileSync(result.filePath, JSON.stringify(makeBackup(config.data), null, 2));
+  return result.filePath;
+});
+
+ipcMain.handle('import-rules', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Choose a rules backup',
+    properties: ['openFile'],
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const backup = readBackup(fs.readFileSync(result.filePaths[0], 'utf8'));
+  // Keep what's being replaced, so an import can be undone by importing that copy.
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const kept = path.join(DATA_DIR, `rules-before-import-${Date.now()}.json`);
+  fs.writeFileSync(kept, JSON.stringify(makeBackup(config.data), null, 2));
+  config.data.rules = backup.rules;
+  config.data.settings = { ...config.data.settings, ...backup.settings };
+  config.save();
+  refreshUi();
+  return { ...state(), keptBackup: kept };
+});
+
+// ---------- Clean: duplicates and big old downloads ----------
+
+// What the last duplicate or big-download scan offered, with sizes. Only these can be binned.
+let lastDupes = new Map();
+let lastOld = new Map();
+
+function downloadsFolder() {
+  return path.join(os.homedir(), 'Downloads');
+}
+
+// Enabled watched folders, plus Downloads and Documents, with duplicates removed.
+function dupeFolders() {
+  const seen = new Set();
+  return [...config.data.sources.filter((s) => s.enabled).map((s) => s.path), downloadsFolder(), path.join(os.homedir(), 'Documents')]
+    .filter((p) => fs.existsSync(p) && !seen.has(folderKey(p)) && seen.add(folderKey(p)));
+}
+
+function scanDupesNow() {
+  return busyGuard(async () => {
+    const groups = findDuplicates(dupeFolders(), { ignored: config.data.ignored });
+    lastDupes = new Map(groups.flatMap((g) => g.copies.map((c) => [c.file, c.size])));
+    return { time: new Date().toISOString(), dryRun: config.data.settings.dryRun, groups };
+  });
+}
+
+function scanOldNow() {
+  return busyGuard(async () => {
+    const { oldDays, oldMinMB } = config.data.cleaner;
+    const files = findBigOld(downloadsFolder(), { minBytes: oldMinMB * MB, olderThanDays: oldDays, ignored: config.data.ignored });
+    lastOld = new Map(files.map((f) => [f.file, f.size]));
+    return { time: new Date().toISOString(), dryRun: config.data.settings.dryRun, files, folder: downloadsFolder(), olderThanDays: oldDays };
+  });
+}
+
+// Sends the chosen files to the Recycle Bin, if the last scan offered them.
+async function binOffered(files, offered) {
+  const { dryRun } = config.data.settings;
+  const results = [];
+  let bytes = 0;
+  for (const file of files) {
+    if (!offered.has(file)) { results.push({ file, ok: false, message: 'Not offered by the last scan' }); continue; }
+    if (dryRun) { results.push({ file, ok: true, dryRun }); continue; }
+    try {
+      await shell.trashItem(file);
+      bytes += offered.get(file);
+      offered.delete(file);
+      results.push({ file, ok: true });
+    } catch (err) {
+      results.push({ file, ok: false, message: /no such file|ENOENT/i.test(err.message) ? 'No longer there' : 'Open in another app, or read-only' });
+    }
+  }
+  logFreed(bytes, 'cleaner');
+  if (bytes) notify('Folder Tidy', `Sent ${formatSize(bytes)} to the Recycle Bin. Empty it to free the space.`);
+  refreshUi();
+  return results;
+}
+
+ipcMain.handle('clean-scan-dupes', () => scanDupesNow());
+ipcMain.handle('clean-bin-dupes', (_e, files) => binOffered(files, lastDupes));
+ipcMain.handle('clean-scan-old', () => scanOldNow());
+ipcMain.handle('clean-bin-old', (_e, files) => binOffered(files, lastOld));
+
 ipcMain.handle('pick-folder', async (_e, title) => {
   const result = await dialog.showOpenDialog(win, {
     title: title || 'Choose a folder',
@@ -623,6 +774,7 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   startWatching();
+  restorePause();
   setLoginItem(config.data.settings.startWithWindows);
   updater.start();
   sendDigestIfDue();

@@ -1,7 +1,7 @@
 {
   "name": "folder-tidy",
   "productName": "Folder Tidy",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Watches Downloads and Documents and moves files to the right place, with undo",
   "main": "main.js",
   "author": "Tom Lowndes",
@@ -16,6 +16,7 @@
     "archiver": "^7.0.1",
     "chokidar": "^4.0.3",
     "electron-updater": "^6.8.11",
+    "pdf-parse": "^1.1.1",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {

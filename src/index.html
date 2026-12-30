@@ -55,6 +55,11 @@
         <div class="hero-actions">
           <button id="check-btn" class="btn btn-light">Check now</button>
           <button id="pause-btn" class="btn btn-light">Pause</button>
+          <span id="pause-choices" class="btn-row" hidden>
+            <button class="btn btn-ghost small" data-pause="1h">For 1 hour</button>
+            <button class="btn btn-ghost small" data-pause="tomorrow">Until tomorrow</button>
+            <button class="btn btn-ghost small" data-pause="forever">Until I resume</button>
+          </span>
         </div>
       </div>
 
@@ -319,6 +324,46 @@
           <div class="card-foot"><button id="bin-big" class="btn btn-outline">Send to Recycle Bin</button></div>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Duplicates</h2>
+            <p class="card-sub">Files with the same content, in Downloads, Documents and your watched folders. Pick the copy to keep. The rest go to the Recycle Bin.</p>
+          </div>
+          <button id="scan-dupes" class="btn btn-primary">Find duplicates</button>
+        </div>
+        <div id="dupes-results" hidden>
+          <ul id="dupes-list" class="rows"></ul>
+          <div class="card-foot btn-row">
+            <button id="bin-dupes" class="btn btn-outline">Send to Recycle Bin</button>
+            <span id="dupes-result" class="hint"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Big old downloads</h2>
+            <p class="card-sub">Large files in Downloads that haven't changed for a while. Nothing is ticked for you.</p>
+          </div>
+          <button id="scan-old" class="btn btn-primary">Find old downloads</button>
+        </div>
+        <div class="setting">
+          <span><strong>Not changed in</strong></span>
+          <div class="segmented" role="radiogroup" aria-label="Not changed in">
+            <label><input type="radio" name="old-age" value="30"><span>30 days</span></label>
+            <label><input type="radio" name="old-age" value="180"><span>6 months</span></label>
+            <label><input type="radio" name="old-age" value="365"><span>1 year</span></label>
+          </div>
+        </div>
+        <div id="old-results" hidden>
+          <p id="old-hint" class="hint"></p>
+          <ul id="old-list" class="rows"></ul>
+          <div class="card-foot"><button id="bin-old" class="btn btn-outline">Send to Recycle Bin</button></div>
+        </div>
+      </div>
     </section>
 
     <!-- SETTINGS -->
@@ -364,6 +409,23 @@
           <span><strong>Summary time</strong><small>If your PC is off then, it arrives when Folder Tidy next starts.</small></span>
           <input id="s-digest-time" type="time" class="input time-input">
         </label>
+        <div class="setting">
+          <span><strong>Quiet hours</strong><small>No pop-ups between these times. The summary waits until they end.</small></span>
+          <span class="btn-row"><input id="s-quiet-start" type="time" class="input time-input" aria-label="Quiet from"> to <input id="s-quiet-end" type="time" class="input time-input" aria-label="Quiet until"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div><h2>Rules backup</h2><p class="card-sub">Saves your rules and settings to a file, so a reinstall doesn't mean rebuilding them. Watched folders aren't included.</p></div></div>
+        <div class="setting">
+          <span><strong>Export rules</strong><small>Saves a .json file you can keep anywhere.</small></span>
+          <button id="export-rules" class="btn btn-outline">Export…</button>
+        </div>
+        <div class="setting">
+          <span><strong>Import rules</strong><small>Replaces your current rules. The ones being replaced are saved first.</small></span>
+          <button id="import-rules" class="btn btn-outline">Import…</button>
+        </div>
+        <p id="backup-status" class="hint" hidden></p>
       </div>
 
       <div class="card">
