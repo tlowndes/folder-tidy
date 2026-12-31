@@ -1,9 +1,12 @@
 name: Release
 
 # Builds the Windows installer and portable exe, and publishes them to GitHub Releases.
-# Runs when a version tag is pushed, e.g. `git tag v0.2.0 && git push origin v0.2.0`.
-# The tag must match the version in package.json.
+# Two ways to run it:
+# - Press "Run workflow" on the Actions page. It releases main as the version in package.json.
+# - Push a version tag, e.g. `git tag v0.2.0 && git push origin v0.2.0`. The tag must match
+#   the version in package.json.
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -19,22 +22,36 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Check the tag matches package.json
+      - name: Check the version
         shell: bash
         run: |
-          want="v$(node -p "require('./package.json').version")"
-          if [ "$GITHUB_REF_NAME" != "$want" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version. Push $want instead."
+          tag="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version. Push $tag instead."
             exit 1
           fi
+          if [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$GITHUB_REF_NAME" != "main" ]; then
+            echo "::error::Releases are made from main, not $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::error::$tag is already released. Change the version in package.json first."
+            exit 1
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npm ci
       - run: npm test
       # The installer and the portable exe upload at the same time. If no release exists yet,
       # each one creates its own and the tag ends up with two. So make one draft release
-      # first, let both uploads go into it, then publish it.
+      # first, let both uploads go into it, then publish it. A draft left by a failed run is reused.
+      # Publishing makes the tag if it isn't there yet.
       - name: Create the draft release
         shell: bash
-        run: gh release create "$GITHUB_REF_NAME" --draft --title "${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "${TAG#v}" --generate-notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npm run dist -- --publish always
@@ -42,6 +59,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish the release
         shell: bash
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+        run: gh release edit "$TAG" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
