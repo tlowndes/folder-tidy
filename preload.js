@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('folderTidy', {
   installFfmpeg: () => ipcRenderer.invoke('ffmpeg-install'),
   onFfmpegProgress: (callback) => ipcRenderer.on('ffmpeg-progress', (_e, p) => callback(p)),
   onShrinkProgress: (callback) => ipcRenderer.on('shrink-progress', (_e, p) => callback(p)),
+  onShrinkFile: (callback) => ipcRenderer.on('shrink-file', (_e, file) => callback(file)),
   onArchiveProgress: (callback) => ipcRenderer.on('archive-progress', (_e, p) => callback(p)),
   onRunArchiveScan: (callback) => ipcRenderer.on('run-archive-scan', () => callback()),
   onRunCheck: (callback) => ipcRenderer.on('run-check', () => callback()),
