@@ -26,6 +26,8 @@ const { findBigOld } = require('./lib/big-old');
 const { findVersions, setAside, OLD_FOLDER, RULE_ID: VERSIONS_ID } = require('./lib/versions');
 const { scanFoldersWithText } = require('./lib/scan');
 const { textsFor } = require('./lib/contentmatch');
+const { kindOf, aimFor, shrinkPicture, saveSmallCopy, SIZES } = require('./lib/shrink');
+const sharp = require('sharp');
 
 const DATA_DIR = path.join(app.getPath('appData'), 'folder-tidy');
 const DEFAULT_SOURCES = [
@@ -819,6 +821,50 @@ async function versionPicture(file) {
 ipcMain.handle('clean-scan-versions', () => scanVersionsNow());
 ipcMain.handle('clean-tidy-versions', (_e, picks) => tidyVersionsNow(picks));
 ipcMain.handle('version-picture', (_e, file) => versionPicture(file));
+
+// Send small. The original is only read; the small copy is written only when asked.
+let lastShrink = null;
+const shrinkExt = (format, file) => {
+  if (format === 'png') return '.png';
+  if (format === 'webp') return '.webp';
+  return /\.jpe?g$/i.test(file) ? path.extname(file).toLowerCase() : '.jpg';
+};
+const previewOf = async (input) => {
+  const buf = await sharp(input, { failOn: 'error' }).rotate().resize({ width: 480, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer();
+  return `data:image/jpeg;base64,${buf.toString('base64')}`;
+};
+ipcMain.handle('shrink-run', async (_e, file, choice, customMb) => {
+  if (typeof file !== 'string' || !fs.existsSync(file) || !fs.statSync(file).isFile() || !kindOf(file)) {
+    throw new Error('Pick a JPG, PNG or WebP picture.');
+  }
+  const aimBytes = aimFor(choice, customMb);
+  const result = await shrinkPicture({ source: file, aimBytes });
+  lastShrink = null;
+  const out = { status: result.status, originalBytes: result.originalBytes, aimBytes, name: path.basename(file), sizeNote: SIZES[choice]?.note || '' };
+  out.before = await previewOf(file);
+  if (result.status === 'done') {
+    lastShrink = { source: file, buffer: result.buffer, ext: shrinkExt(result.format, file) };
+    out.bytes = result.bytes;
+    out.after = await previewOf(result.buffer);
+  } else if (result.status === 'floor') {
+    out.bestBytes = result.bestBytes;
+  }
+  return out;
+});
+ipcMain.handle('pick-picture', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Pick a picture',
+    properties: ['openFile'],
+    filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+  });
+  return result.canceled ? null : result.filePaths[0];
+});
+ipcMain.handle('shrink-save', (_e) => {
+  if (!lastShrink) throw new Error('Nothing to save. Shrink a picture first.');
+  const { source, buffer, ext } = lastShrink;
+  lastShrink = null;
+  return saveSmallCopy(source, buffer, ext);
+});
 
 ipcMain.handle('pick-folder', async (_e, title) => {
   const result = await dialog.showOpenDialog(win, {

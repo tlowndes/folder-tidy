@@ -17,6 +17,7 @@
     "chokidar": "^4.0.3",
     "electron-updater": "^6.8.11",
     "pdf-parse": "^1.1.1",
+    "sharp": "^0.35.6",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
@@ -49,6 +50,8 @@
       }
     ],
     "asarUnpack": [
+      "**/node_modules/sharp/**/*",
+      "**/node_modules/@img/**/*",
       "assets/icon.ico",
       "assets/icon.png"
     ],
