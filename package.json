@@ -16,6 +16,7 @@
     "archiver": "^7.0.1",
     "chokidar": "^4.0.3",
     "electron-updater": "^6.8.11",
+    "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",
     "sharp": "^0.35.6",
     "yauzl": "^3.4.0"
