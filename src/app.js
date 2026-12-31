@@ -1792,17 +1792,46 @@ function showShrinkMsg(text) {
   $('shrink-msg').textContent = text || '';
 }
 
+const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|webm)$/i;
+
 async function runShrink(file) {
   shrinkFile = file;
   shrinkSaved = null;
+  const video = VIDEO_EXT.test(file);
+  $('shrink-progress-wrap').hidden = !video;
+  $('shrink-progress').value = 0;
   $('shrink-foot').hidden = true;
   $('shrink-result').hidden = true;
   $('shrink-show').hidden = true;
   $('shrink-saved').textContent = '';
+  $('shrink-get-ffmpeg').hidden = true;
   showShrinkMsg('Shrinking…');
   try {
     const r = await window.folderTidy.shrinkRun(file, shrinkChoice(), shrinkMb());
+    $('shrink-progress-wrap').hidden = true;
     $('shrink-title').textContent = r.name;
+    if (r.status === 'needs-ffmpeg') {
+      showShrinkMsg(`Shrinking video needs ffmpeg, a free tool of about ${r.sizeMb} MB. Download it once? It's checked before use, and then it stays on this PC.`);
+      $('shrink-get-ffmpeg').hidden = false;
+      $('shrink-foot').hidden = false;
+      return;
+    }
+    if (r.video) {
+      if (r.status === 'done') {
+        shrinkSaved = r.dest;
+        showShrinkMsg(`Saved as ${baseName(r.dest)}: ${formatSize(r.bytes)}, ${r.sizeNote || 'under your limit'}. Your original is unchanged.`);
+        $('shrink-show').hidden = false;
+        $('shrink-foot').hidden = false;
+        $('shrink-save').hidden = true;
+      } else if (r.status === 'fits') {
+        showShrinkMsg(`This already fits. It's ${formatSize(r.originalBytes)}, so there's nothing to do.`);
+      } else if (r.status === 'floor') {
+        showShrinkMsg("This won't get small enough without looking poor. Send a link instead.");
+      } else if (r.status === 'cancelled') {
+        showShrinkMsg('Cancelled. Nothing was saved.');
+      }
+      return;
+    }
     $('shrink-before').src = r.before;
     $('shrink-before-cap').textContent = `Original, ${formatSize(r.originalBytes)}`;
     if (r.status === 'fits') {
@@ -1820,9 +1849,30 @@ async function runShrink(file) {
     showShrinkMsg('');
     $('shrink-foot').hidden = false;
   } catch (err) {
+    $('shrink-progress-wrap').hidden = true;
     showShrinkMsg(err.message || "Couldn't shrink that file.");
   }
 }
+
+window.folderTidy.onShrinkProgress((p) => { $('shrink-progress').value = p; });
+$('shrink-cancel').addEventListener('click', () => window.folderTidy.shrinkCancel());
+
+window.folderTidy.onFfmpegProgress((p) => { $('shrink-progress-wrap').hidden = false; $('shrink-progress').value = p; });
+$('shrink-get-ffmpeg').addEventListener('click', async () => {
+  $('shrink-get-ffmpeg').hidden = true;
+  $('shrink-progress').value = 0;
+  showShrinkMsg('Downloading ffmpeg…');
+  $('shrink-progress-wrap').hidden = false;
+  try {
+    await window.folderTidy.installFfmpeg();
+    $('shrink-progress-wrap').hidden = true;
+    if (shrinkFile) runShrink(shrinkFile);
+  } catch (err) {
+    $('shrink-progress-wrap').hidden = true;
+    $('shrink-get-ffmpeg').hidden = false;
+    showShrinkMsg(err.message || "Couldn't download ffmpeg. Check your connection and try again.");
+  }
+});
 
 $('shrink-choose').addEventListener('click', async () => {
   const file = await window.folderTidy.pickPicture();
@@ -1831,6 +1881,7 @@ $('shrink-choose').addEventListener('click', async () => {
 
 $('shrink-save').addEventListener('click', async () => {
   try {
+    if (shrinkSaved && VIDEO_EXT.test(shrinkFile || '')) return; // Videos are saved when shrunk.
     shrinkSaved = await window.folderTidy.shrinkSave();
     $('shrink-saved').textContent = `Saved as ${baseName(shrinkSaved)}. Your original is unchanged.`;
     $('shrink-show').hidden = false;

@@ -428,10 +428,15 @@
             <figure><img id="shrink-after" alt="Small copy"><figcaption id="shrink-after-cap"></figcaption></figure>
           </div>
         </div>
+        <div class="btn-row" id="shrink-progress-wrap" hidden>
+          <progress id="shrink-progress" max="1" value="0"></progress>
+          <button id="shrink-cancel" class="btn">Cancel</button>
+        </div>
         <p class="hint" id="shrink-msg" hidden></p>
         <div class="card-foot btn-row" id="shrink-foot" hidden>
           <button id="shrink-save" class="btn btn-primary">Save small copy</button>
           <button id="shrink-show" class="btn" hidden>Show in folder</button>
+          <button id="shrink-get-ffmpeg" class="btn btn-primary" hidden>Download ffmpeg</button>
           <span class="hint" id="shrink-saved"></span>
         </div>
       </div>

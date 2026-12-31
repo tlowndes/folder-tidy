@@ -27,6 +27,8 @@ const { findVersions, setAside, OLD_FOLDER, RULE_ID: VERSIONS_ID } = require('./
 const { scanFoldersWithText } = require('./lib/scan');
 const { textsFor } = require('./lib/contentmatch');
 const { kindOf, aimFor, shrinkPicture, saveSmallCopy, SIZES } = require('./lib/shrink');
+const { isVideo, runVideo } = require('./lib/video');
+const { FFMPEG_BUILD, installFfmpeg } = require('./lib/ffmpeg');
 const sharp = require('sharp');
 
 const DATA_DIR = path.join(app.getPath('appData'), 'folder-tidy');
@@ -833,13 +835,35 @@ const previewOf = async (input) => {
   const buf = await sharp(input, { failOn: 'error' }).rotate().resize({ width: 480, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer();
   return `data:image/jpeg;base64,${buf.toString('base64')}`;
 };
+// ffmpeg isn't bundled yet. Set FOLDER_TIDY_FFMPEG to a copy of ffmpeg.exe, or put it in
+// the app's data folder as ffmpeg/ffmpeg.exe. Until one of those exists, videos say so.
+const findFfmpeg = () => {
+  const candidates = [process.env.FOLDER_TIDY_FFMPEG, path.join(DATA_DIR, 'ffmpeg', 'ffmpeg.exe')].filter(Boolean);
+  return candidates.find((p) => fs.existsSync(p)) || null;
+};
+let activeVideo = null;
 ipcMain.handle('shrink-run', async (_e, file, choice, customMb) => {
-  if (typeof file !== 'string' || !fs.existsSync(file) || !fs.statSync(file).isFile() || !kindOf(file)) {
-    throw new Error('Pick a JPG, PNG or WebP picture.');
+  if (typeof file !== 'string' || !fs.existsSync(file) || !fs.statSync(file).isFile() || !(kindOf(file) || isVideo(file))) {
+    throw new Error('Pick a picture (JPG, PNG, WebP) or a video (MP4, MOV, M4V, MKV, WebM).');
   }
   const aimBytes = aimFor(choice, customMb);
-  const result = await shrinkPicture({ source: file, aimBytes });
   lastShrink = null;
+  if (isVideo(file)) {
+    const ffmpegPath = findFfmpeg();
+    if (!ffmpegPath) return { status: 'needs-ffmpeg', video: true, name: path.basename(file), sizeMb: Math.round(FFMPEG_BUILD.sizeBytes / MB) };
+    activeVideo = new AbortController();
+    try {
+      const r = await runVideo({
+        source: file, aimBytes, ffmpegPath, signal: activeVideo.signal,
+        onProgress: (p) => win?.webContents.send('shrink-progress', p),
+      });
+      if (r.status === 'done') return { status: 'done', video: true, name: path.basename(file), originalBytes: r.originalBytes, bytes: r.bytes, dest: r.dest, height: r.height, sizeNote: SIZES[choice]?.note || '' };
+      return { status: r.status, video: true, name: path.basename(file), originalBytes: r.originalBytes, aimBytes };
+    } finally {
+      activeVideo = null;
+    }
+  }
+  const result = await shrinkPicture({ source: file, aimBytes });
   const out = { status: result.status, originalBytes: result.originalBytes, aimBytes, name: path.basename(file), sizeNote: SIZES[choice]?.note || '' };
   out.before = await previewOf(file);
   if (result.status === 'done') {
@@ -851,11 +875,23 @@ ipcMain.handle('shrink-run', async (_e, file, choice, customMb) => {
   }
   return out;
 });
+ipcMain.handle('shrink-cancel', () => { activeVideo?.abort(); return true; });
+// Only runs after the user has said yes in the page. Checked against FFMPEG_BUILD.sha256.
+ipcMain.handle('ffmpeg-install', async () => {
+  const exe = await installFfmpeg(path.join(DATA_DIR, 'ffmpeg'), (p) => win?.webContents.send('ffmpeg-progress', p));
+  return exe;
+});
+ipcMain.handle('shrink-save', (_e) => {
+  if (!lastShrink) throw new Error('Nothing to save. Shrink a picture first.');
+  const { source, buffer, ext } = lastShrink;
+  lastShrink = null;
+  return saveSmallCopy(source, buffer, ext);
+});
 ipcMain.handle('pick-picture', async () => {
   const result = await dialog.showOpenDialog(win, {
-    title: 'Pick a picture',
+    title: 'Pick a picture or video',
     properties: ['openFile'],
-    filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+    filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'mov', 'm4v', 'mkv', 'webm'] }],
   });
   return result.canceled ? null : result.filePaths[0];
 });
