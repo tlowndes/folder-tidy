@@ -52,7 +52,7 @@ npm run dist  # build the Windows installer and portable exe
 
 ## Release
 
-Bump `version` in `package.json`, merge, then push a matching tag:
+Bump `version` in `package.json` and merge. Then open [the Release action](https://github.com/tlowndes/folder-tidy/actions/workflows/release.yml), press **Run workflow** and leave the branch on `main`. Or push a matching tag:
 
 ```bash
 git tag v0.2.0
