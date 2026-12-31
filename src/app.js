@@ -1804,11 +1804,18 @@ async function runShrink(file) {
   $('shrink-result').hidden = true;
   $('shrink-show').hidden = true;
   $('shrink-saved').textContent = '';
+  $('shrink-get-ffmpeg').hidden = true;
   showShrinkMsg('Shrinking…');
   try {
     const r = await window.folderTidy.shrinkRun(file, shrinkChoice(), shrinkMb());
     $('shrink-progress-wrap').hidden = true;
     $('shrink-title').textContent = r.name;
+    if (r.status === 'needs-ffmpeg') {
+      showShrinkMsg(`Shrinking video needs ffmpeg, a free tool of about ${r.sizeMb} MB. Download it once? It's checked before use, and then it stays on this PC.`);
+      $('shrink-get-ffmpeg').hidden = false;
+      $('shrink-foot').hidden = false;
+      return;
+    }
     if (r.video) {
       if (r.status === 'done') {
         shrinkSaved = r.dest;
@@ -1849,6 +1856,23 @@ async function runShrink(file) {
 
 window.folderTidy.onShrinkProgress((p) => { $('shrink-progress').value = p; });
 $('shrink-cancel').addEventListener('click', () => window.folderTidy.shrinkCancel());
+
+window.folderTidy.onFfmpegProgress((p) => { $('shrink-progress-wrap').hidden = false; $('shrink-progress').value = p; });
+$('shrink-get-ffmpeg').addEventListener('click', async () => {
+  $('shrink-get-ffmpeg').hidden = true;
+  $('shrink-progress').value = 0;
+  showShrinkMsg('Downloading ffmpeg…');
+  $('shrink-progress-wrap').hidden = false;
+  try {
+    await window.folderTidy.installFfmpeg();
+    $('shrink-progress-wrap').hidden = true;
+    if (shrinkFile) runShrink(shrinkFile);
+  } catch (err) {
+    $('shrink-progress-wrap').hidden = true;
+    $('shrink-get-ffmpeg').hidden = false;
+    showShrinkMsg(err.message || "Couldn't download ffmpeg. Check your connection and try again.");
+  }
+});
 
 $('shrink-choose').addEventListener('click', async () => {
   const file = await window.folderTidy.pickPicture();

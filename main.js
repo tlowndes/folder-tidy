@@ -28,6 +28,7 @@ const { scanFoldersWithText } = require('./lib/scan');
 const { textsFor } = require('./lib/contentmatch');
 const { kindOf, aimFor, shrinkPicture, saveSmallCopy, SIZES } = require('./lib/shrink');
 const { isVideo, runVideo } = require('./lib/video');
+const { FFMPEG_BUILD, installFfmpeg } = require('./lib/ffmpeg');
 const sharp = require('sharp');
 
 const DATA_DIR = path.join(app.getPath('appData'), 'folder-tidy');
@@ -849,7 +850,7 @@ ipcMain.handle('shrink-run', async (_e, file, choice, customMb) => {
   lastShrink = null;
   if (isVideo(file)) {
     const ffmpegPath = findFfmpeg();
-    if (!ffmpegPath) throw new Error("Video needs ffmpeg, which isn't set up yet, so this can't be shrunk.");
+    if (!ffmpegPath) return { status: 'needs-ffmpeg', video: true, name: path.basename(file), sizeMb: Math.round(FFMPEG_BUILD.sizeBytes / MB) };
     activeVideo = new AbortController();
     try {
       const r = await runVideo({
@@ -875,6 +876,11 @@ ipcMain.handle('shrink-run', async (_e, file, choice, customMb) => {
   return out;
 });
 ipcMain.handle('shrink-cancel', () => { activeVideo?.abort(); return true; });
+// Only runs after the user has said yes in the page. Checked against FFMPEG_BUILD.sha256.
+ipcMain.handle('ffmpeg-install', async () => {
+  const exe = await installFfmpeg(path.join(DATA_DIR, 'ffmpeg'), (p) => win?.webContents.send('ffmpeg-progress', p));
+  return exe;
+});
 ipcMain.handle('shrink-save', (_e) => {
   if (!lastShrink) throw new Error('Nothing to save. Shrink a picture first.');
   const { source, buffer, ext } = lastShrink;
