@@ -1816,6 +1816,17 @@ async function runShrink(file) {
       $('shrink-foot').hidden = false;
       return;
     }
+    if (r.pdf) {
+      if (r.status === 'done') {
+        showShrinkMsg(`Small copy: ${formatSize(r.bytes)}, ${r.sizeNote || 'under your limit'}. Your original is unchanged.`);
+        $('shrink-foot').hidden = false;
+      } else if (r.status === 'fits') {
+        showShrinkMsg(`This already fits. It's ${formatSize(r.originalBytes)}, so there's nothing to do.`);
+      } else {
+        showShrinkMsg(r.message);
+      }
+      return;
+    }
     if (r.video) {
       if (r.status === 'done') {
         shrinkSaved = r.dest;

@@ -9,6 +9,7 @@
   !insertmacro SendSmallMenu ".jpeg"
   !insertmacro SendSmallMenu ".png"
   !insertmacro SendSmallMenu ".webp"
+  !insertmacro SendSmallMenu ".pdf"
 !macroend
 
 !macro customUnInstall
@@ -16,6 +17,7 @@
   !insertmacro SendSmallRemove ".jpeg"
   !insertmacro SendSmallRemove ".png"
   !insertmacro SendSmallRemove ".webp"
+  !insertmacro SendSmallRemove ".pdf"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 

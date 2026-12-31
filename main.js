@@ -28,6 +28,7 @@ const { scanFoldersWithText } = require('./lib/scan');
 const { textsFor } = require('./lib/contentmatch');
 const { kindOf, aimFor, shrinkPicture, saveSmallCopy, SIZES } = require('./lib/shrink');
 const { isVideo, runVideo } = require('./lib/video');
+const { isPdf, shrinkPdf, floorMessage } = require('./lib/shrink-pdf');
 const { FFMPEG_BUILD, installFfmpeg } = require('./lib/ffmpeg');
 const sharp = require('sharp');
 
@@ -843,11 +844,21 @@ const findFfmpeg = () => {
 };
 let activeVideo = null;
 ipcMain.handle('shrink-run', async (_e, file, choice, customMb) => {
-  if (typeof file !== 'string' || !fs.existsSync(file) || !fs.statSync(file).isFile() || !(kindOf(file) || isVideo(file))) {
-    throw new Error('Pick a picture (JPG, PNG, WebP) or a video (MP4, MOV, M4V, MKV, WebM).');
+  if (typeof file !== 'string' || !fs.existsSync(file) || !fs.statSync(file).isFile() || !(kindOf(file) || isVideo(file) || isPdf(file))) {
+    throw new Error('Pick a picture (JPG, PNG, WebP), a PDF or a video (MP4, MOV, M4V, MKV, WebM).');
   }
   const aimBytes = aimFor(choice, customMb);
   lastShrink = null;
+  if (isPdf(file)) {
+    const r = await shrinkPdf({ source: file, aimBytes });
+    const base = { pdf: true, name: path.basename(file), originalBytes: r.originalBytes, aimBytes, sizeNote: SIZES[choice]?.note || '' };
+    if (r.status === 'done') {
+      lastShrink = { source: file, buffer: r.buffer, ext: '.pdf' };
+      return { ...base, status: 'done', bytes: r.bytes };
+    }
+    if (r.status === 'fits') return { ...base, status: 'fits' };
+    return { ...base, status: 'floor', message: floorMessage(r.bestBytes, r.skipped) };
+  }
   if (isVideo(file)) {
     const ffmpegPath = findFfmpeg();
     if (!ffmpegPath) return { status: 'needs-ffmpeg', video: true, name: path.basename(file), sizeMb: Math.round(FFMPEG_BUILD.sizeBytes / MB) };
@@ -889,9 +900,9 @@ ipcMain.handle('shrink-save', (_e) => {
 });
 ipcMain.handle('pick-picture', async () => {
   const result = await dialog.showOpenDialog(win, {
-    title: 'Pick a picture or video',
+    title: 'Pick a picture, PDF or video',
     properties: ['openFile'],
-    filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'mov', 'm4v', 'mkv', 'webm'] }],
+    filters: [{ name: 'Pictures, PDFs and videos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'mp4', 'mov', 'm4v', 'mkv', 'webm'] }],
   });
   return result.canceled ? null : result.filePaths[0];
 });
@@ -935,7 +946,7 @@ app.whenReady().then(() => {
 // Folder Tidy runs one copy only, so a second launch hands its file to this one.
 let pendingShrink = null;
 function pictureFromArgs(argv) {
-  const file = argv.slice(1).find((a) => typeof a === 'string' && !a.startsWith('--') && kindOf(a));
+  const file = argv.slice(1).find((a) => typeof a === 'string' && !a.startsWith('--') && (kindOf(a) || isPdf(a) || isVideo(a)));
   if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return null;
   return path.resolve(file);
 }
