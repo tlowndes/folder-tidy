@@ -4,6 +4,8 @@ name: Test installer build
 # Publishes nothing: no release, no tag.
 on:
   workflow_dispatch:
+  push:
+    branches: [test-installer-build]
 
 jobs:
   build:
