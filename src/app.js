@@ -1858,3 +1858,6 @@ shrinkZone.addEventListener('drop', (e) => {
   const file = e.dataTransfer.files[0] && window.folderTidy.pathForFile(e.dataTransfer.files[0]);
   if (file) runShrink(file);
 });
+
+// Opened from the right-click menu: go to the page and shrink that file.
+window.folderTidy.onShrinkFile((file) => { showPage('shrink'); runShrink(file); });

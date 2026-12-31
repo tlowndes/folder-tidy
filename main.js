@@ -883,6 +883,11 @@ app.whenReady().then(() => {
   updater.start();
   sendDigestIfDue();
   setInterval(() => { sendDigestIfDue(); archiveCheckIfDue(); rebuildTray(); }, 60 * 1000);
+  // Cold start from the right-click menu: the window sends this file once the page has loaded.
+  pendingShrink = pictureFromArgs(process.argv);
+  win.webContents.on('did-finish-load', () => {
+    if (pendingShrink) { win.webContents.send('shrink-file', pendingShrink); pendingShrink = null; }
+  });
   pollDrives();
   setInterval(pollDrives, 20 * 1000);
   // A little after start-up, so it doesn't slow the app opening.
@@ -890,8 +895,27 @@ app.whenReady().then(() => {
   app.on('activate', () => { win.show(); });
 });
 
-app.on('second-instance', () => {
+// A picture passed on the command line (the right-click menu) opens the Send small page.
+// Folder Tidy runs one copy only, so a second launch hands its file to this one.
+let pendingShrink = null;
+function pictureFromArgs(argv) {
+  const file = argv.slice(1).find((a) => typeof a === 'string' && !a.startsWith('--') && kindOf(a));
+  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return null;
+  return path.resolve(file);
+}
+function openShrinkFile(file) {
+  if (!file) return;
+  if (win && !win.webContents.isLoading()) {
+    win.show(); win.focus();
+    win.webContents.send('shrink-file', file);
+  } else {
+    pendingShrink = file;
+  }
+}
+
+app.on('second-instance', (_e, argv) => {
   if (win) { win.show(); win.focus(); }
+  openShrinkFile(pictureFromArgs(argv));
 });
 
 app.on('before-quit', () => {
