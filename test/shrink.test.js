@@ -46,9 +46,10 @@ test('planPicture: transparent PNGs never become JPGs', () => {
 });
 
 test('uniqueName: adds (small), then (2), and never picks a taken name', () => {
-  const taken = new Set(['/d/Brochure (small).jpg', '/d/Brochure (small) (2).jpg']);
-  assert.equal(uniqueName('/d', 'Brochure', '.jpg', (p) => taken.has(p)), '/d/Brochure (small) (3).jpg');
-  assert.equal(uniqueName('/d', 'Brochure', '.jpg', () => false), '/d/Brochure (small).jpg');
+  const d = path.join('d');
+  const taken = new Set([path.join(d, 'Brochure (small).jpg'), path.join(d, 'Brochure (small) (2).jpg')]);
+  assert.equal(uniqueName(d, 'Brochure', '.jpg', (p) => taken.has(p)), path.join(d, 'Brochure (small) (3).jpg'));
+  assert.equal(uniqueName(d, 'Brochure', '.jpg', () => false), path.join(d, 'Brochure (small).jpg'));
 });
 
 test('shrinkPicture: a big photo lands under the aim, original untouched', async () => {
