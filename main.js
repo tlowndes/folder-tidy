@@ -23,6 +23,7 @@ const { inQuietHours, pauseEnd } = require('./lib/schedule');
 const { makeBackup, readBackup } = require('./lib/backup');
 const { findDuplicates } = require('./lib/duplicates');
 const { findBigOld } = require('./lib/big-old');
+const { findVersions, setAside, OLD_FOLDER, RULE_ID: VERSIONS_ID } = require('./lib/versions');
 const { scanFoldersWithText } = require('./lib/scan');
 const { textsFor } = require('./lib/contentmatch');
 
@@ -81,7 +82,7 @@ async function sendDigestIfDue(now = Date.now()) {
   } catch (err) {
     console.error('[folder-tidy] digest scan', err);
   }
-  const digest = buildDigest({ moves, dryRunCount, needsLook, rules: config.data.rules });
+  const digest = buildDigest({ moves, dryRunCount, needsLook, rules: namedMoves() });
   if (digest) notify(digest.title, digest.body, () => (needsLook ? showCheck() : showPage('history')));
   dryRunCount = 0;
   config.data.settings.digestLastSent = new Date(now).toISOString();
@@ -158,6 +159,11 @@ function suggestedSources() {
   }).filter((p) => p && fs.existsSync(p) && !isProtectedPath(p) && !watched.includes(path.resolve(p).toLowerCase()));
 }
 
+// The rules, plus a name for moves no rule made, for the summary and the This week page.
+function namedMoves() {
+  return [...config.data.rules, { id: VERSIONS_ID, name: OLD_FOLDER }];
+}
+
 function state() {
   return {
     suggestedSources: suggestedSources(),
@@ -168,10 +174,10 @@ function state() {
     recent: history.entries.slice(0, 50),
     update: { status: updater.status, version: updater.version, current: app.getVersion() },
     archive: { ...config.data.archive, busy: archiveBusy },
-    cleaner: { ...config.data.cleaner, searching: bigFolders() },
+    cleaner: { ...config.data.cleaner, searching: bigFolders(), versionsIn: versionFolders() },
     stats: buildStats({
       moves: history.entries, freed: config.data.freed, archived: config.data.archive.log,
-      rules: config.data.rules, sources: config.data.sources,
+      rules: namedMoves(), sources: config.data.sources,
     }),
   };
 }
@@ -618,6 +624,7 @@ ipcMain.handle('save-cleaner', (_e, patch) => {
   if ('oldDays' in patch) c.oldDays = [30, 180, 365].includes(Number(patch.oldDays)) ? Number(patch.oldDays) : 180;
   if ('oldMinMB' in patch) c.oldMinMB = Math.max(1, Math.round(Number(patch.oldMinMB) || 100));
   if ('bigFolders' in patch) c.bigFolders = patch.bigFolders.filter((p) => typeof p === 'string');
+  if ('versionFolders' in patch) c.versionFolders = patch.versionFolders.filter((p) => typeof p === 'string');
   if ('bigFileMB' in patch) c.bigFileMB = Math.max(1, Math.round(Number(patch.bigFileMB) || 500));
   config.save();
   return state();
@@ -761,6 +768,57 @@ ipcMain.handle('clean-scan-dupes', () => scanDupesNow());
 ipcMain.handle('clean-bin-dupes', (_e, files) => binOffered(files, lastDupes));
 ipcMain.handle('clean-scan-old', () => scanOldNow());
 ipcMain.handle('clean-bin-old', (_e, files) => binOffered(files, lastOld));
+
+// ---------- Clean: versions ----------
+
+// What the last version scan offered. Only these can be moved or previewed.
+let lastVersions = [];
+
+// The folders you chose, or your archive project folders plus the ones duplicates are looked for in.
+function versionFolders() {
+  const chosen = config.data.cleaner.versionFolders;
+  if (chosen.length) return chosen;
+  const seen = new Set();
+  return [...config.data.archive.parents, ...dupeFolders()]
+    .filter((p) => fs.existsSync(p) && !seen.has(folderKey(p)) && seen.add(folderKey(p)));
+}
+
+function scanVersionsNow() {
+  return busyGuard(async () => {
+    lastVersions = findVersions(versionFolders(), { ignored: config.data.ignored });
+    return { time: new Date().toISOString(), dryRun: config.data.settings.dryRun, groups: lastVersions };
+  });
+}
+
+// picks: [{ keep }], one for each group to tidy. The group is looked up from the last scan,
+// so the UI can only ever move files that were offered.
+function tidyVersionsNow(picks) {
+  return busyGuard(async () => {
+    const { dryRun } = config.data.settings;
+    const results = picks.flatMap(({ keep }) => {
+      const group = lastVersions.find((g) => g.versions.some((v) => v.file === keep));
+      return group ? setAside(group, keep, { dryRun, history }) : [{ file: keep, ok: false, message: 'Not offered by the last scan' }];
+    });
+    refreshUi();
+    return results;
+  });
+}
+
+// A small picture of a file the last scan offered, or null. Windows makes these for photos and
+// video, and for PDF, PSD and AI files when an app that can preview them is installed.
+async function versionPicture(file) {
+  if (!lastVersions.some((g) => g.versions.some((v) => v.file === file))) return null;
+  try {
+    const picture = await nativeImage.createThumbnailFromPath(file, { width: 320, height: 240 });
+    return picture.isEmpty() ? null : picture.toDataURL();
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.handle('clean-scan-versions', () => scanVersionsNow());
+ipcMain.handle('clean-tidy-versions', (_e, picks) => tidyVersionsNow(picks));
+ipcMain.handle('version-picture', (_e, file) => versionPicture(file));
 
 ipcMain.handle('pick-folder', async (_e, title) => {
   const result = await dialog.showOpenDialog(win, {

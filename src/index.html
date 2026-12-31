@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Folder Tidy</title>
   <link rel="stylesheet" href="styles.css">
@@ -322,6 +322,27 @@
           <h3 class="mini-head" id="big-files-head">Biggest files</h3>
           <ul id="big-list" class="rows"></ul>
           <div class="card-foot"><button id="bin-big" class="btn btn-outline">Send to Recycle Bin</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 id="versions-title">Versions</h2>
+            <p class="card-sub">Finds the likes of banner_v2, banner_final and banner_final_USE THIS, and suggests which one's real. The rest go in an Old versions folder beside it. Nothing is deleted.</p>
+          </div>
+          <button id="scan-versions" class="btn btn-primary">Find versions</button>
+        </div>
+        <div class="setting">
+          <span><strong>Look in</strong><small id="versions-where"></small></span>
+          <span class="btn-row"><button id="versions-reset" class="btn btn-ghost small" hidden>Use my usual folders</button><button id="versions-choose" class="btn btn-light">Choose folder</button></span>
+        </div>
+        <div id="versions-results" hidden>
+          <ul id="versions-list" class="rows"></ul>
+          <div class="card-foot btn-row">
+            <button id="tidy-versions" class="btn btn-primary">Move old versions</button>
+            <span id="versions-result" class="hint" role="status"></span>
+          </div>
         </div>
       </div>
 

@@ -1348,6 +1348,7 @@ function updateBigButton() {
 
 function renderClean() {
   renderCleanSetup();
+  renderVersionsSetup();
   renderJunk();
   renderBig();
 }
@@ -1407,6 +1408,165 @@ $('scan-big').addEventListener('click', () => busyButton($('scan-big'), 'Looking
 }));
 
 $('big-list').addEventListener('change', updateBigButton);
+
+// ---------- Clean: versions ----------
+
+let versions = null;       // the last version scan
+let versionKeep = {};      // group index -> the one to keep (defaults to the suggestion)
+let versionTicked = {};    // group index -> tidy this group?
+const versionPictures = new Map(); // file -> data URL, or null when there isn't one
+
+const keptVersion = (gi) => versionKeep[gi] ?? versions.groups[gi].keep;
+// Only groups with a clear answer start ticked.
+const isTicked = (gi) => versionTicked[gi] ?? (versions.groups[gi].sure && !versions.groups[gi].linked);
+
+function shortDate(ms) {
+  return new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function versionTile(v, gi) {
+  const kept = v.file === keptVersion(gi);
+  const picture = versionPictures.get(v.file);
+  // Until you choose, an unsure group only says which is newest.
+  const settled = versions.groups[gi].sure || versionKeep[gi] !== undefined;
+  const tag = settled ? (kept ? 'The real one' : 'Old version') : (kept ? 'Newest' : 'Or this one?');
+  return `
+    <label class="version ${kept ? 'kept' : ''} ${settled ? '' : 'open'}" title="${esc(baseName(v.file))}">
+      <input type="radio" class="version-keep" name="version-${gi}" data-group="${gi}" value="${esc(v.file)}" ${kept && settled ? 'checked' : ''}>
+      <span class="version-pic" data-picture="${esc(v.file)}">${picture ? `<img src="${esc(picture)}" alt="">` : icon('file')}</span>
+      <span class="version-name">${esc(baseName(v.file))}</span>
+      <span class="version-meta">${shortDate(v.mtimeMs)} · ${formatSize(v.size)}</span>
+      <span class="version-tag">${tag}</span>
+    </label>`;
+}
+
+function versionReason(g, gi) {
+  if (versionKeep[gi] !== undefined && (!g.sure || versionKeep[gi] !== g.keep)) return 'Your choice.';
+  return g.reason;
+}
+
+function renderVersionsSetup() {
+  const c = state.cleaner;
+  $('versions-where').textContent = c.versionsIn.join(', ');
+  $('versions-reset').hidden = !c.versionFolders.length;
+}
+
+function renderVersions() {
+  $('versions-results').hidden = !versions;
+  if (!versions) return;
+  const n = versions.groups.length;
+  $('versions-title').textContent = n ? `Versions (${n})` : 'Versions';
+  $('versions-list').innerHTML = n
+    ? versions.groups.map((g, gi) => `
+        <li class="version-group">
+          <div class="version-head">
+            <label class="check-row">
+              <input type="checkbox" class="version-tick" data-group="${gi}" ${isTicked(gi) ? 'checked' : ''}>
+              <div class="row-main">
+                <div class="row-title">${esc(g.name)} <span class="muted">· ${plural(g.versions.length, `${g.type.slice(1).toUpperCase()} version`)}</span></div>
+                <div class="row-sub" title="${esc(g.dir)}">${esc(g.dir)}</div>
+              </div>
+            </label>
+            <button class="btn btn-ghost small" data-open-versions="${gi}">Open folder</button>
+          </div>
+          <p class="version-why ${g.sure || versionKeep[gi] !== undefined ? '' : 'unsure'}">${esc(versionReason(g, gi))}</p>
+          ${g.linked ? '<p class="version-why unsure">There are design files in this project. If one links to an old version, moving it breaks the link.</p>' : ''}
+          <div class="versions" role="radiogroup" aria-label="Which ${esc(g.name)} is the real one?">${g.versions.map((v) => versionTile(v, gi)).join('')}</div>
+        </li>`).join('')
+    : '<li class="empty">No loose versions found. Very organised.</li>';
+  updateVersionsButton();
+  loadVersionPictures();
+}
+
+// Pictures arrive one at a time after the list is drawn, so a slow one never holds it up.
+async function loadVersionPictures() {
+  const scan = versions;
+  for (const file of scan.groups.flatMap((g) => g.versions.map((v) => v.file))) {
+    if (versionPictures.has(file)) continue;
+    const picture = await window.folderTidy.versionPicture(file);
+    if (versions !== scan) return;
+    versionPictures.set(file, picture);
+    const slot = picture && document.querySelector(`[data-picture="${CSS.escape(file)}"]`);
+    if (slot) slot.innerHTML = `<img src="${esc(picture)}" alt="">`;
+  }
+}
+
+function tickedVersions() {
+  return versions.groups.map((g, gi) => ({ g, gi })).filter(({ gi }) => isTicked(gi));
+}
+
+function updateVersionsButton() {
+  const n = tickedVersions().reduce((sum, { g }) => sum + g.versions.length - 1, 0);
+  $('tidy-versions').hidden = !versions.groups.length;
+  $('tidy-versions').disabled = !n;
+  $('tidy-versions').textContent = n ? `${versions.dryRun ? 'Try moving' : 'Move'} ${plural(n, 'old version')}` : 'Move old versions';
+}
+
+async function scanVersions() {
+  const result = await window.folderTidy.cleanScanVersions();
+  if (result.busy) return;
+  versions = result;
+  versionKeep = {};
+  versionTicked = {};
+  versionPictures.clear();
+  renderVersions();
+}
+
+$('scan-versions').addEventListener('click', () => busyButton($('scan-versions'), 'Looking…', async () => {
+  $('versions-result').textContent = '';
+  await scanVersions();
+}));
+
+$('versions-list').addEventListener('change', (e) => {
+  const gi = Number(e.target.dataset.group);
+  if (e.target.matches('.version-keep')) {
+    versionKeep[gi] = e.target.value;
+    // Choosing one settles it, so tick the group. Linked files still need a deliberate tick.
+    if (!versions.groups[gi].linked) versionTicked[gi] = true;
+    renderVersions();
+    document.querySelector(`.version-keep[data-group="${gi}"]:checked`)?.focus();
+  } else if (e.target.matches('.version-tick')) {
+    versionTicked[gi] = e.target.checked;
+    // Ticking an unsure group accepts the newest, so show that as the choice.
+    if (e.target.checked && !versions.groups[gi].sure && versionKeep[gi] === undefined) {
+      versionKeep[gi] = versions.groups[gi].keep;
+      renderVersions();
+      document.querySelector(`.version-tick[data-group="${gi}"]`)?.focus();
+    }
+    updateVersionsButton();
+  }
+});
+
+$('versions-list').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-open-versions]');
+  if (btn) window.folderTidy.openFolder(versions.groups[Number(btn.dataset.openVersions)].dir);
+});
+
+$('tidy-versions').addEventListener('click', async () => {
+  const picks = tickedVersions().map(({ gi }) => ({ keep: keptVersion(gi) }));
+  if (!picks.length) return;
+  await busyButton($('tidy-versions'), 'Moving…', async () => {
+    const results = await window.folderTidy.cleanTidyVersions(picks);
+    if (results.busy) return;
+    const ok = results.filter((r) => r.ok).length;
+    const failed = results.filter((r) => !r.ok);
+    const done = versions.dryRun ? `Dry run: would move ${plural(ok, 'file')}.` : `Moved ${plural(ok, 'file')}. Undo any of them in History.`;
+    $('versions-result').textContent = done + (failed.length ? ` Left ${plural(failed.length, 'file')}: ${[...new Set(failed.map((r) => r.message.toLowerCase()))].join(', ')}.` : '');
+  });
+  if (!versions.dryRun) await scanVersions();
+  else updateVersionsButton();
+});
+
+$('versions-choose').addEventListener('click', async () => {
+  const folder = await window.folderTidy.pickFolder('Choose a folder to look for versions in');
+  if (!folder) return;
+  state = await window.folderTidy.saveCleaner({ versionFolders: [folder] });
+  renderVersionsSetup();
+});
+$('versions-reset').addEventListener('click', async () => {
+  state = await window.folderTidy.saveCleaner({ versionFolders: [] });
+  renderVersionsSetup();
+});
 
 // ---------- Clean: duplicates ----------
 
