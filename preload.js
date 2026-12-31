@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('folderTidy', {
   shrinkRun: (file, choice, customMb) => ipcRenderer.invoke('shrink-run', file, choice, customMb),
   shrinkSave: () => ipcRenderer.invoke('shrink-save'),
   pickPicture: () => ipcRenderer.invoke('pick-picture'),
+  onShrinkFile: (callback) => ipcRenderer.on('shrink-file', (_e, file) => callback(file)),
   onArchiveProgress: (callback) => ipcRenderer.on('archive-progress', (_e, p) => callback(p)),
   onRunArchiveScan: (callback) => ipcRenderer.on('run-archive-scan', () => callback()),
   onRunCheck: (callback) => ipcRenderer.on('run-check', () => callback()),
