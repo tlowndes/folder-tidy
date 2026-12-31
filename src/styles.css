@@ -432,3 +432,10 @@ td.action { text-align: right; }
 .version.kept .version-tag { background: var(--accent); color: var(--accent-ink); }
 .version.kept.open { border-color: var(--line); box-shadow: none; }
 .version.kept.open .version-tag { background: var(--accent-soft); color: var(--accent); }
+
+/* Send small */
+.shrink-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.shrink-pair figure { margin: 0; }
+.shrink-pair img { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.shrink-pair figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.input-small { width: 90px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }

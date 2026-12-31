@@ -22,6 +22,7 @@ const ICONS = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  shrink: '<path d="M4 4h16v6H4z"/><path d="M12 14v6M9 17l3 3 3-3"/>',
   broom: '<path d="M14 4l6 6M17 7l-6 6"/><path d="M11 13l-6 1-2 7 7-2 1-6"/><path d="M6 16l2 2"/>',
   archive: '<path d="M3 4h18v4H3z"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/>',
 };
@@ -1771,3 +1772,89 @@ window.folderTidy.onStateChanged(async () => {
   renderArchiveLog();
 });
 refresh();
+
+// Send small
+let shrinkFile = null;
+let shrinkSaved = null;
+
+function shrinkChoice() {
+  const picked = document.querySelector('input[name="shrink-size"]:checked')?.value || 'email';
+  $('shrink-custom-row').hidden = picked !== 'custom';
+  return picked;
+}
+
+function shrinkMb() {
+  return shrinkChoice() === 'custom' ? $('shrink-mb').value : undefined;
+}
+
+function showShrinkMsg(text) {
+  $('shrink-msg').hidden = !text;
+  $('shrink-msg').textContent = text || '';
+}
+
+async function runShrink(file) {
+  shrinkFile = file;
+  shrinkSaved = null;
+  $('shrink-foot').hidden = true;
+  $('shrink-result').hidden = true;
+  $('shrink-show').hidden = true;
+  $('shrink-saved').textContent = '';
+  showShrinkMsg('Shrinking…');
+  try {
+    const r = await window.folderTidy.shrinkRun(file, shrinkChoice(), shrinkMb());
+    $('shrink-title').textContent = r.name;
+    $('shrink-before').src = r.before;
+    $('shrink-before-cap').textContent = `Original, ${formatSize(r.originalBytes)}`;
+    if (r.status === 'fits') {
+      showShrinkMsg(`This already fits. It's ${formatSize(r.originalBytes)}, so there's nothing to do.`);
+      return;
+    }
+    if (r.status === 'floor') {
+      showShrinkMsg(`The best I can do is ${formatSize(r.bestBytes)}. Send a link instead.`);
+      $('shrink-result').hidden = false;
+      return;
+    }
+    $('shrink-after').src = r.after;
+    $('shrink-after-cap').textContent = `Small copy, ${formatSize(r.bytes)}, ${r.sizeNote || 'under your limit'}`;
+    $('shrink-result').hidden = false;
+    showShrinkMsg('');
+    $('shrink-foot').hidden = false;
+  } catch (err) {
+    showShrinkMsg(err.message || "Couldn't shrink that file.");
+  }
+}
+
+$('shrink-choose').addEventListener('click', async () => {
+  const file = await window.folderTidy.pickPicture();
+  if (file) runShrink(file);
+});
+
+$('shrink-save').addEventListener('click', async () => {
+  try {
+    shrinkSaved = await window.folderTidy.shrinkSave();
+    $('shrink-saved').textContent = `Saved as ${baseName(shrinkSaved)}. Your original is unchanged.`;
+    $('shrink-show').hidden = false;
+    $('shrink-foot').hidden = false;
+    $('shrink-save').hidden = true;
+  } catch (err) {
+    showShrinkMsg(err.message);
+  }
+});
+
+$('shrink-show').addEventListener('click', () => shrinkSaved && window.folderTidy.showItem(shrinkSaved));
+
+document.querySelectorAll('input[name="shrink-size"]').forEach((el) => el.addEventListener('change', () => {
+  shrinkChoice();
+  if (shrinkFile) runShrink(shrinkFile);
+}));
+
+const shrinkZone = $('shrink-drop-zone');
+shrinkZone.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); shrinkZone.classList.add('drop-over'); });
+shrinkZone.addEventListener('dragleave', () => shrinkZone.classList.remove('drop-over'));
+shrinkZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  shrinkZone.classList.remove('drop-over');
+  const file = e.dataTransfer.files[0] && window.folderTidy.pathForFile(e.dataTransfer.files[0]);
+  if (file) runShrink(file);
+});
