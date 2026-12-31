@@ -25,6 +25,7 @@ A Windows app that keeps Downloads and Documents tidy. It watches those folders 
 - **Quiet hours:** Settings can stop pop-ups between two times (22:00 to 08:00, say). The daily summary waits until they end.
 - **Rules backup:** Settings can export your rules and settings to a .json file, and import them again. The rules being replaced are saved first.
 - **Text inside files:** a rule can also need some words to be in the file's text (any or all of them). Works for PDFs, Word (.docx) and plain text files. Scanned PDFs have no text to read, so they won't match.
+- **Versions (Clean):** finds files like `banner_v2`, `banner_final` and `banner_final_USE THIS`, shows them side by side and suggests which one is real, with the reason. The rest move to an `Old versions` folder next to it, and each move can be undone. If the dates and the names disagree, it says so and leaves the group unticked. Only files in the same folder and of the same type are compared, so a `.psd` and its exported `.png` are never rivals, and photo sets like `holiday (1).jpg` are left alone. It warns you when a project has design files that might link to an old version, and never looks inside `Links` folders.
 - **Duplicates (Clean):** finds files with the same content in Downloads, Documents and your watched folders. You pick the copy to keep; the rest go to the Recycle Bin.
 - **Big old downloads (Clean):** lists big files in Downloads that haven't changed for 30 days, 6 months or a year. Nothing is ticked for you.
 - **Notifications:** by default you get one daily summary (6pm, changeable) with what moved and how many files need a look, instead of a pop-up per file. If the PC is off at that time, it arrives when Folder Tidy next starts. You can switch to a pop-up for each move, or turn them off.
@@ -71,6 +72,7 @@ GitHub Actions builds the installer and portable exe on Windows and publishes th
 - `lib/archive.js`: cold storage: find idle projects, zip, verify, bin and restore
 - `lib/naming.js`: tidy names and date prefixes
 - `lib/stats.js`: the This week numbers
+- `lib/versions.js`: find versions of the same file, pick the real one, set the rest aside
 - `lib/cleaner.js`, `lib/recyclebin.js`: the Clean page
 - `lib/mover.js`, `lib/history.js`, `lib/config.js`, `lib/safety.js`
 - `src/`: the UI
